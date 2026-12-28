@@ -33,18 +33,20 @@ protocol LLMProvider {
 }
 
 enum LLMProviderFactory {
-    static func make(settings: AppSettings, modelOverride: String? = nil) -> LLMProvider {
+    static func make(settings: AppSettings, modelOverride: String? = nil, effortOverride: String? = nil) -> LLMProvider {
         if let override = modelOverride?.trimmingCharacters(in: .whitespacesAndNewlines), !override.isEmpty {
             if override.hasPrefix("deepseek-") {
                 return DeepSeekAPIProvider(
                     apiKey: settings.deepSeekAPIKey,
                     baseURL: settings.deepSeekBaseURL,
-                    model: override
+                    model: override,
+                    reasoningEffort: effortOverride
                 )
             }
+            let resolvedAgy = AppSettings.resolveAgyModelID(familyOrFull: override, effort: effortOverride)
             return AntigravityCLIProvider(
                 binaryPath: settings.agyBinaryPath,
-                model: override
+                model: resolvedAgy
             )
         }
 
@@ -52,13 +54,14 @@ enum LLMProviderFactory {
         case .antigravityCLI:
             return AntigravityCLIProvider(
                 binaryPath: settings.agyBinaryPath,
-                model: settings.agyModel
+                model: AppSettings.resolveAgyModelID(familyOrFull: settings.agyModel, effort: effortOverride)
             )
         case .deepSeekAPI:
             return DeepSeekAPIProvider(
                 apiKey: settings.deepSeekAPIKey,
                 baseURL: settings.deepSeekBaseURL,
-                model: settings.deepSeekModel
+                model: settings.deepSeekModel,
+                reasoningEffort: effortOverride
             )
         }
     }
@@ -239,11 +242,13 @@ final class DeepSeekAPIProvider: LLMProvider {
     let apiKey: String
     let baseURL: String
     let model: String
+    let reasoningEffort: String?
 
-    init(apiKey: String, baseURL: String, model: String) {
+    init(apiKey: String, baseURL: String, model: String, reasoningEffort: String? = nil) {
         self.apiKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         self.baseURL = baseURL.trimmingCharacters(in: .whitespacesAndNewlines)
         self.model = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        self.reasoningEffort = reasoningEffort?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
     }
 
     func stream(system: String, user: String) -> AsyncThrowingStream<LLMStreamEvent, Error> {
@@ -273,15 +278,21 @@ final class DeepSeekAPIProvider: LLMProvider {
                 request.setValue("application/json", forHTTPHeaderField: "Content-Type")
                 request.setValue("Bearer \(apiKey)", forHTTPHeaderField: "Authorization")
 
-                let payload: [String: Any] = [
+                var payload: [String: Any] = [
                     "model": model.isEmpty ? "deepseek-chat" : model,
                     "stream": true,
-                    "temperature": 0.2,
                     "messages": [
                         ["role": "system", "content": system],
                         ["role": "user", "content": user]
                     ]
                 ]
+                let lowerModel = model.lowercased()
+                if !lowerModel.contains("reasoner") && !lowerModel.hasPrefix("o1") && !lowerModel.hasPrefix("o3") {
+                    payload["temperature"] = 0.2
+                }
+                if let eff = reasoningEffort, ["low", "medium", "high"].contains(eff), !lowerModel.contains("deepseek-chat") {
+                    payload["reasoning_effort"] = eff
+                }
 
                 do {
                     request.httpBody = try JSONSerialization.data(withJSONObject: payload)

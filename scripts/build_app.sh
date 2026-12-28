@@ -4,7 +4,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 CONFIG="${1:-release}"
 APP_NAME="Lector"
-APP_VERSION="0.3.0"
+APP_VERSION="0.3.2"
 BUILD_DIR="${ROOT_DIR}/.build/${CONFIG}"
 APP_BUNDLE="${ROOT_DIR}/dist/${APP_NAME}.app"
 BIN_PATH="${BUILD_DIR}/${APP_NAME}"

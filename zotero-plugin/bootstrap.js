@@ -1,55 +1,53 @@
 /* global Zotero, Services, Components */
 
 const PLUGIN_ID = "lector@dikkoo.local";
-const PLUGIN_VERSION = "0.3.1";
+const PLUGIN_VERSION = "0.3.2";
 const DAEMON_BASE = "http://127.0.0.1:18765";
 const UPDATE_MANIFEST_URL = "https://raw.githubusercontent.com/DikkooXie/lector/main/update.json";
 const RELEASES_PAGE_URL = "https://github.com/DikkooXie/lector/releases/latest";
 const DISPLAY_MODE_PREF_KEY = "extensions.lector.displayMode";
 const ASK_WIDTH_PREF_KEY = "extensions.lector.askSidebarWidth";
 const ASK_MODEL_PREF_KEY = "extensions.lector.askModel";
+const ASK_EFFORT_PREF_KEY = "extensions.lector.askEffort";
 const SIDEBAR_MODE_PREF_KEY = "extensions.lector.sidebarMode";
 const ANNOTATION_STYLE_PREF_KEY = "extensions.lector.annotationStyleConfig";
 const BACKEND_CONFIG_PREF_KEY = "extensions.lector.backendConfig";
 const LAST_UPDATE_CHECK_PREF_KEY = "extensions.lector.lastUpdateCheckAt";
 
-const DIRECT_API_PRESETS = {
-  deepseek: {
+const THINKING_EFFORT_META = {
+  off: { id: "off", label: "关闭", desc: "直接作答，不额外思考", level: 0 },
+  low: { id: "low", label: "低", desc: "响应最快", level: 1 },
+  medium: { id: "medium", label: "中", desc: "速度与深度均衡", level: 2 },
+  high: { id: "high", label: "高", desc: "深度推理分析", level: 3 },
+  xhigh: { id: "xhigh", label: "极高", desc: "旗舰级深度思考", level: 4 }
+};
+
+const BUILTIN_DIRECT_PROVIDERS = [
+  {
     id: "deepseek",
     name: "DeepSeek",
     baseUrl: "https://api.deepseek.com/v1",
-    translationModel: "deepseek-chat",
-    askModels: "deepseek-chat, deepseek-reasoner"
+    defaultModels: ["deepseek-chat", "deepseek-reasoner"]
   },
-  openai: {
+  {
     id: "openai",
     name: "OpenAI",
     baseUrl: "https://api.openai.com/v1",
-    translationModel: "gpt-4.1-mini",
-    askModels: "gpt-4.1-mini, gpt-4.1, gpt-4o-mini"
+    defaultModels: ["gpt-4.1-mini", "gpt-4.1", "o4-mini"]
   },
-  openrouter: {
+  {
     id: "openrouter",
     name: "OpenRouter",
     baseUrl: "https://openrouter.ai/api/v1",
-    translationModel: "google/gemini-2.5-flash",
-    askModels: "google/gemini-2.5-flash, anthropic/claude-sonnet-4, deepseek/deepseek-chat-v3-0324"
+    defaultModels: ["google/gemini-2.5-flash", "anthropic/claude-sonnet-4", "deepseek/deepseek-chat-v3-0324"]
   },
-  siliconflow: {
+  {
     id: "siliconflow",
     name: "硅基流动",
     baseUrl: "https://api.siliconflow.cn/v1",
-    translationModel: "deepseek-ai/DeepSeek-V3",
-    askModels: "deepseek-ai/DeepSeek-V3, deepseek-ai/DeepSeek-R1, Qwen/Qwen2.5-72B-Instruct"
-  },
-  custom: {
-    id: "custom",
-    name: "自定义",
-    baseUrl: "",
-    translationModel: "",
-    askModels: ""
+    defaultModels: ["deepseek-ai/DeepSeek-V3", "deepseek-ai/DeepSeek-R1", "Qwen/Qwen2.5-72B-Instruct"]
   }
-};
+];
 
 const ZOTERO_ANNOTATION_COLORS = [
   { hex: "#ffd400", name: "黄" },
@@ -128,14 +126,12 @@ function cloneTemplateConfig(templateId) {
 }
 
 const DEFAULT_ASK_MODELS = [
-  { id: "gemini-4-hydrogen-low", name: "Gemini Hydrogen 低", tag: "最快" },
-  { id: "gemini-4-hydrogen-medium", name: "Gemini Hydrogen 中", tag: "均衡" },
-  { id: "gemini-4-carbon-low", name: "Gemini Carbon 低", tag: "高质量" },
-  { id: "gemini-4-carbon-high", name: "Gemini Carbon 高", tag: "深度" },
-  { id: "gemini-4-neon-low", name: "Gemini Neon 低", tag: "强推理" },
-  { id: "gemini-4-neon-high", name: "Gemini Neon 高", tag: "旗舰" },
-  { id: "claude-sonnet-5-5-low", name: "Claude Sonnet 5.5", tag: "细腻" },
-  { id: "claude-opus-5-5-low", name: "Claude Opus 5.5", tag: "深度" }
+  { id: "gemini-4-hydrogen", name: "Gemini Hydrogen", tag: "快速", provider: "agy", providerName: "Antigravity CLI", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "low", effortMode: "suffix" },
+  { id: "gemini-4-carbon", name: "Gemini Carbon", tag: "均衡", provider: "agy", providerName: "Antigravity CLI", efforts: ["low", "medium", "high"], defaultEffort: "low", effortMode: "suffix" },
+  { id: "gemini-4-neon", name: "Gemini Neon", tag: "旗舰", provider: "agy", providerName: "Antigravity CLI", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "medium", effortMode: "suffix" },
+  { id: "gemini-helium", name: "Gemini Helium", tag: "轻量", provider: "agy", providerName: "Antigravity CLI", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "low", effortMode: "suffix" },
+  { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", tag: "细腻", provider: "agy", providerName: "Antigravity CLI", efforts: ["low", "medium", "high"], defaultEffort: "low", effortMode: "suffix" },
+  { id: "claude-opus-5-5", name: "Claude Opus 5.5", tag: "深度", provider: "agy", providerName: "Antigravity CLI", efforts: ["low", "medium", "high"], defaultEffort: "low", effortMode: "suffix" }
 ];
 
 // 6-color academic palette: exact 1-to-1 color pairing between PDF English chunks and natural-order Chinese chunks
@@ -180,17 +176,58 @@ const UPRIGHT_MATH_WORDS = new Set([
 
 let activeControllers = new Map();
 
-// MARK: - Backend Config, Cross-Platform Local Store & Dual-Mode Router (Auto: Local Lector.app / Direct OpenAI-Compatible API)
+// MARK: - Multi-Provider Backend Config, Live /models Fetch, Cross-Platform Store & Dual-Mode Router
 
 function getDefaultBackendConfig() {
   return {
+    version: 2,
     mode: "auto", // "auto" | "direct" | "daemon"
     daemonUrl: DAEMON_BASE,
-    preset: "deepseek",
-    baseUrl: DIRECT_API_PRESETS.deepseek.baseUrl,
-    apiKey: "",
-    translationModel: DIRECT_API_PRESETS.deepseek.translationModel,
-    askModels: DIRECT_API_PRESETS.deepseek.askModels
+    activeProviderId: "deepseek",
+    translationTarget: { providerId: "deepseek", modelId: "deepseek-chat" },
+    providers: BUILTIN_DIRECT_PROVIDERS.map((p) => ({
+      id: p.id,
+      name: p.name,
+      baseUrl: p.baseUrl,
+      apiKey: "",
+      enabledModels: p.defaultModels.slice(),
+      fetchedModels: [],
+      isBuiltin: true
+    }))
+  };
+}
+
+function normalizeProviderEntry(raw, fallback = null) {
+  const id = String(raw?.id || fallback?.id || `custom_${Date.now()}`).trim();
+  const name = String(raw?.name || fallback?.name || id).trim();
+  const baseUrl = String(raw?.baseUrl ?? fallback?.baseUrl ?? "").trim();
+  const apiKey = String(raw?.apiKey || "").trim();
+  const enabledSet = new Set();
+  const enabledModels = [];
+  for (const m of Array.isArray(raw?.enabledModels) ? raw.enabledModels : (fallback?.defaultModels || [])) {
+    const clean = String(m || "").trim();
+    if (clean && !enabledSet.has(clean)) {
+      enabledSet.add(clean);
+      enabledModels.push(clean);
+    }
+  }
+  const fetchedSet = new Set();
+  const fetchedModels = [];
+  for (const m of Array.isArray(raw?.fetchedModels) ? raw.fetchedModels : []) {
+    const clean = String(m || "").trim();
+    if (clean && !fetchedSet.has(clean)) {
+      fetchedSet.add(clean);
+      fetchedModels.push(clean);
+    }
+  }
+  return {
+    id,
+    name,
+    baseUrl,
+    apiKey,
+    enabledModels,
+    fetchedModels,
+    isBuiltin: !!(raw?.isBuiltin || fallback)
   };
 }
 
@@ -201,14 +238,80 @@ function loadBackendConfig() {
     if (raw && typeof raw === "string") {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === "object") {
+        // Migrate legacy v1 flat config seamlessly
+        if (parsed.version !== 2 && !Array.isArray(parsed.providers)) {
+          const migrated = getDefaultBackendConfig();
+          migrated.mode = ["auto", "direct", "daemon"].includes(parsed.mode) ? parsed.mode : "auto";
+          migrated.daemonUrl = String(parsed.daemonUrl || DAEMON_BASE).trim().replace(/\/+$/, "") || DAEMON_BASE;
+          const legacyModels = [];
+          const seen = new Set();
+          const addM = (s) => {
+            const c = String(s || "").trim();
+            if (c && !seen.has(c)) { seen.add(c); legacyModels.push(c); }
+          };
+          addM(parsed.translationModel);
+          for (const part of String(parsed.askModels || "").split(/[,，\n]/)) addM(part);
+          let targetId = parsed.preset && migrated.providers.some((p) => p.id === parsed.preset) ? parsed.preset : "deepseek";
+          if (parsed.preset === "custom" && (parsed.baseUrl || parsed.apiKey)) {
+            targetId = "custom_migrated";
+            migrated.providers.push({
+              id: targetId,
+              name: "自定义接口",
+              baseUrl: String(parsed.baseUrl || "").trim(),
+              apiKey: String(parsed.apiKey || "").trim(),
+              enabledModels: legacyModels.length ? legacyModels : ["gpt-4.1-mini"],
+              fetchedModels: [],
+              isBuiltin: false
+            });
+          } else {
+            const p = migrated.providers.find((x) => x.id === targetId);
+            if (p) {
+              if (parsed.baseUrl) p.baseUrl = String(parsed.baseUrl).trim();
+              if (parsed.apiKey) p.apiKey = String(parsed.apiKey).trim();
+              if (legacyModels.length) p.enabledModels = legacyModels;
+            }
+          }
+          migrated.activeProviderId = targetId;
+          migrated.translationTarget = {
+            providerId: targetId,
+            modelId: String(parsed.translationModel || legacyModels[0] || "deepseek-chat").trim()
+          };
+          return migrated;
+        }
+
+        // Normalize v2 config while ensuring built-in providers always exist
+        const byId = new Map();
+        for (const p of Array.isArray(parsed.providers) ? parsed.providers : []) {
+          if (p && p.id) byId.set(String(p.id), p);
+        }
+        const providers = [];
+        for (const b of BUILTIN_DIRECT_PROVIDERS) {
+          providers.push(normalizeProviderEntry(byId.get(b.id), b));
+          byId.delete(b.id);
+        }
+        for (const extra of byId.values()) {
+          providers.push(normalizeProviderEntry(extra, null));
+        }
+
+        const activeProviderId = providers.some((p) => p.id === parsed.activeProviderId)
+          ? parsed.activeProviderId
+          : providers[0].id;
+        let translationTarget = parsed.translationTarget && typeof parsed.translationTarget === "object"
+          ? {
+              providerId: String(parsed.translationTarget.providerId || activeProviderId),
+              modelId: String(parsed.translationTarget.modelId || "").trim()
+            }
+          : def.translationTarget;
+        if (!providers.some((p) => p.id === translationTarget.providerId)) {
+          translationTarget = { providerId: activeProviderId, modelId: providers[0].enabledModels[0] || "" };
+        }
         return {
-          mode: ["auto", "direct", "daemon"].includes(parsed.mode) ? parsed.mode : def.mode,
-          daemonUrl: String(parsed.daemonUrl || def.daemonUrl).trim().replace(/\/+$/, "") || DAEMON_BASE,
-          preset: parsed.preset && DIRECT_API_PRESETS[parsed.preset] ? parsed.preset : "custom",
-          baseUrl: typeof parsed.baseUrl === "string" ? parsed.baseUrl.trim() : def.baseUrl,
-          apiKey: typeof parsed.apiKey === "string" ? parsed.apiKey.trim() : "",
-          translationModel: typeof parsed.translationModel === "string" ? parsed.translationModel.trim() : def.translationModel,
-          askModels: typeof parsed.askModels === "string" ? parsed.askModels.trim() : def.askModels
+          version: 2,
+          mode: ["auto", "direct", "daemon"].includes(parsed.mode) ? parsed.mode : "auto",
+          daemonUrl: String(parsed.daemonUrl || DAEMON_BASE).trim().replace(/\/+$/, "") || DAEMON_BASE,
+          activeProviderId,
+          translationTarget,
+          providers
         };
       }
     }
@@ -217,17 +320,143 @@ function loadBackendConfig() {
 }
 
 function saveBackendConfig(cfg) {
-  const merged = Object.assign(getDefaultBackendConfig(), cfg || {});
-  merged.daemonUrl = String(merged.daemonUrl || DAEMON_BASE).trim().replace(/\/+$/, "") || DAEMON_BASE;
-  merged.baseUrl = String(merged.baseUrl || "").trim();
-  merged.apiKey = String(merged.apiKey || "").trim();
-  merged.translationModel = String(merged.translationModel || "").trim();
-  merged.askModels = String(merged.askModels || "").trim();
+  const base = getDefaultBackendConfig();
+  const normalized = {
+    version: 2,
+    mode: ["auto", "direct", "daemon"].includes(cfg?.mode) ? cfg.mode : base.mode,
+    daemonUrl: String(cfg?.daemonUrl || DAEMON_BASE).trim().replace(/\/+$/, "") || DAEMON_BASE,
+    activeProviderId: String(cfg?.activeProviderId || "deepseek"),
+    translationTarget: cfg?.translationTarget || base.translationTarget,
+    providers: Array.isArray(cfg?.providers) && cfg.providers.length
+      ? cfg.providers.map((p) => normalizeProviderEntry(p, BUILTIN_DIRECT_PROVIDERS.find((b) => b.id === p.id) || null))
+      : base.providers
+  };
+  if (!normalized.providers.some((p) => p.id === normalized.activeProviderId)) {
+    normalized.activeProviderId = normalized.providers[0].id;
+  }
   try {
-    Zotero.Prefs.set(BACKEND_CONFIG_PREF_KEY, JSON.stringify(merged), true);
+    Zotero.Prefs.set(BACKEND_CONFIG_PREF_KEY, JSON.stringify(normalized), true);
   } catch (_) {}
   _daemonProbeCache.checkedAt = 0;
-  return merged;
+  return normalized;
+}
+
+function getProviderById(cfg, providerId) {
+  return (cfg?.providers || []).find((p) => p.id === providerId) || null;
+}
+
+function getConfiguredDirectProviders(cfg) {
+  return (cfg?.providers || []).filter((p) => p.apiKey && p.apiKey.trim().length > 0);
+}
+
+function hasAnyDirectProviderKey(cfg) {
+  return getConfiguredDirectProviders(cfg).length > 0;
+}
+
+function getActiveDirectTranslationSpec(cfg) {
+  const configured = getConfiguredDirectProviders(cfg);
+  if (!configured.length) return null;
+  const pref = cfg.translationTarget;
+  if (pref?.providerId) {
+    const p = configured.find((x) => x.id === pref.providerId);
+    if (p) {
+      const m = (pref.modelId && p.enabledModels.includes(pref.modelId))
+        ? pref.modelId
+        : (pref.modelId || p.enabledModels[0] || p.fetchedModels[0] || "");
+      if (m) return { provider: p, modelId: m };
+    }
+  }
+  const active = configured.find((x) => x.id === cfg.activeProviderId) || configured[0];
+  return {
+    provider: active,
+    modelId: active.enabledModels[0] || active.fetchedModels[0] || "deepseek-chat"
+  };
+}
+
+function inferDirectModelCapability(modelId) {
+  const lower = String(modelId || "").toLowerCase();
+  if (/(?:deepseek-reasoner|deepseek-r1|\/r1(?:-|$))/.test(lower)) {
+    return { tag: "推理", efforts: [], defaultEffort: "off", effortMode: "none" };
+  }
+  if (/(?:^o1\b|^o3\b|^o4\b|\/o1\b|\/o3\b|\/o4\b|gpt-5|gemini-2\.5|gemini-3|claude-3\.7|claude-sonnet-4|claude-opus-4|claude-4|claude-5|qwen3|qwq|thinking)/.test(lower)) {
+    return { tag: "可调思考", efforts: ["off", "low", "medium", "high"], defaultEffort: "medium", effortMode: "api_param" };
+  }
+  if (/(?:mini|flash|haiku|lite|fast)/.test(lower)) {
+    return { tag: "快速", efforts: [], defaultEffort: "off", effortMode: "none" };
+  }
+  return { tag: "", efforts: [], defaultEffort: "off", effortMode: "none" };
+}
+
+function getDirectModelCatalog(cfg) {
+  const list = [];
+  for (const p of getConfiguredDirectProviders(cfg)) {
+    const models = p.enabledModels.length ? p.enabledModels : (p.fetchedModels.slice(0, 3));
+    for (const modelId of models) {
+      const cap = inferDirectModelCapability(modelId);
+      const shortDisplay = modelId.includes("/") ? modelId.split("/").slice(1).join("/") : modelId;
+      list.push({
+        id: `direct::${p.id}::${modelId}`,
+        rawModelId: modelId,
+        name: shortDisplay,
+        fullName: modelId,
+        tag: cap.tag,
+        provider: `direct:${p.id}`,
+        providerId: p.id,
+        providerName: p.name,
+        efforts: cap.efforts,
+        defaultEffort: cap.defaultEffort,
+        effortMode: cap.effortMode
+      });
+    }
+  }
+  return list;
+}
+
+function parseDirectModelKey(key) {
+  const str = String(key || "");
+  if (!str.startsWith("direct::")) return null;
+  const rest = str.slice("direct::".length);
+  const sep = rest.indexOf("::");
+  if (sep < 0) return null;
+  return { providerId: rest.slice(0, sep), modelId: rest.slice(sep + 2) };
+}
+
+function buildDirectModelsEndpoint(baseUrl) {
+  const clean = String(baseUrl || "").trim().replace(/\/+$/, "");
+  if (!clean) throw new Error("请先填写 API Base URL");
+  const stripped = clean.replace(/\/chat\/completions$/i, "");
+  if (/\/models$/i.test(stripped)) return stripped;
+  return `${stripped}/models`;
+}
+
+async function fetchProviderModelsFromAPI(provider) {
+  if (!provider?.baseUrl || !provider.baseUrl.trim()) {
+    throw new Error("请先填写 Base URL");
+  }
+  const endpoint = buildDirectModelsEndpoint(provider.baseUrl);
+  const headers = { "Accept": "application/json" };
+  if (provider.apiKey && provider.apiKey.trim()) {
+    headers["Authorization"] = `Bearer ${provider.apiKey.trim()}`;
+  }
+  const fetchFn = getPrivilegedFetch();
+  const resp = await fetchFn(endpoint, { method: "GET", headers });
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok) {
+    const msg = data?.error?.message || data?.message || `HTTP ${resp.status}`;
+    throw new Error(`拉取模型失败：${msg}`);
+  }
+  const rawArr = Array.isArray(data?.data) ? data.data : (Array.isArray(data?.models) ? data.models : []);
+  const seen = new Set();
+  const ids = [];
+  for (const item of rawArr) {
+    const id = typeof item === "string" ? item.trim() : String(item?.id || item?.name || "").trim();
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      ids.push(id);
+    }
+  }
+  ids.sort((a, b) => a.localeCompare(b));
+  return ids;
 }
 
 function getPrivilegedFetch() {
@@ -503,31 +732,34 @@ function buildDirectChatEndpoint(baseUrl) {
   return `${clean}/chat/completions`;
 }
 
-function parseConfiguredDirectModels(cfg) {
-  const list = [];
-  const seen = new Set();
-  const add = (id, tag) => {
-    const clean = String(id || "").trim();
-    if (!clean || seen.has(clean)) return;
-    seen.add(clean);
-    list.push({ id: clean, name: clean, tag: tag || "API" });
-  };
-  const presetName = DIRECT_API_PRESETS[cfg.preset]?.name || "API";
-  if (cfg.translationModel) add(cfg.translationModel, presetName);
-  for (const part of String(cfg.askModels || "").split(/[,，\n]/)) {
-    if (part.trim()) add(part.trim(), presetName);
-  }
-  if (!list.length) add("deepseek-chat", "DeepSeek");
-  return list;
-}
+async function callDirectChatCompletion(cfgOrProvider, systemPrompt, userPrompt, modelOverride = "", effort = "") {
+  let provider = null;
+  let model = "";
 
-async function callDirectChatCompletion(cfg, systemPrompt, userPrompt, modelOverride = "") {
-  if (!cfg.apiKey || !cfg.apiKey.trim()) {
+  const parsedDirect = parseDirectModelKey(modelOverride);
+  if (parsedDirect && Array.isArray(cfgOrProvider?.providers)) {
+    provider = getProviderById(cfgOrProvider, parsedDirect.providerId);
+    model = parsedDirect.modelId;
+  } else if (cfgOrProvider && typeof cfgOrProvider.baseUrl === "string" && !Array.isArray(cfgOrProvider.providers)) {
+    provider = cfgOrProvider;
+    model = String(modelOverride || provider.enabledModels?.[0] || "").trim();
+  } else if (Array.isArray(cfgOrProvider?.providers)) {
+    const spec = getActiveDirectTranslationSpec(cfgOrProvider);
+    if (spec) {
+      provider = spec.provider;
+      model = (modelOverride && !String(modelOverride).startsWith("direct::") ? String(modelOverride).trim() : "") || spec.modelId;
+    }
+  }
+
+  if (!provider || !provider.apiKey || !provider.apiKey.trim()) {
     throw new Error("未配置模型 API Key，请打开侧边栏「设置」填入（或启动本地 Lector.app）");
   }
-  const endpoint = buildDirectChatEndpoint(cfg.baseUrl);
-  const model = (modelOverride && modelOverride.trim()) || cfg.translationModel || parseConfiguredDirectModels(cfg)[0].id;
-  const isReasoningModel = /(?:reasoner|^o1|^o3|^o4|r1\b)/i.test(model);
+  const endpoint = buildDirectChatEndpoint(provider.baseUrl);
+  if (!model) {
+    throw new Error(`请先为 ${provider.name} 启用至少一个模型`);
+  }
+  const isFixedReasoning = /(?:reasoner|^o1\b|^o3\b|^o4\b|r1\b)/i.test(model);
+  const cap = inferDirectModelCapability(model);
 
   const reqBody = {
     model,
@@ -536,8 +768,12 @@ async function callDirectChatCompletion(cfg, systemPrompt, userPrompt, modelOver
       { role: "user", content: userPrompt }
     ]
   };
-  if (!isReasoningModel) {
+  if (!isFixedReasoning) {
     reqBody.temperature = 0.2;
+  }
+  const cleanEffort = String(effort || "").trim().toLowerCase();
+  if (cap.effortMode === "api_param" && ["low", "medium", "high"].includes(cleanEffort)) {
+    reqBody.reasoning_effort = cleanEffort;
   }
 
   const fetchFn = getPrivilegedFetch();
@@ -545,7 +781,7 @@ async function callDirectChatCompletion(cfg, systemPrompt, userPrompt, modelOver
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "Authorization": `Bearer ${cfg.apiKey.trim()}`
+      "Authorization": `Bearer ${provider.apiKey.trim()}`
     },
     body: JSON.stringify(reqBody)
   });
@@ -596,12 +832,13 @@ async function directBackendHandle(path, method, payload, cfg) {
   const paperId = body.pdfPath || body.title || "default";
 
   if (path === "/api/health") {
-    return { ok: true, mode: "direct", model: cfg.translationModel || "" };
+    const spec = getActiveDirectTranslationSpec(cfg);
+    return { ok: true, mode: "direct", model: spec?.modelId || "" };
   }
 
   if (path === "/api/models") {
-    const models = parseConfiguredDirectModels(cfg);
-    return { models, defaultModel: models[0]?.id || "" };
+    const models = getDirectModelCatalog(cfg);
+    return { models, defaultModel: models[0]?.id || "", defaultEffort: models[0]?.defaultEffort || "off" };
   }
 
   if (path === "/api/paper/progress/get") {
@@ -635,7 +872,7 @@ async function directBackendHandle(path, method, payload, cfg) {
     if (!body.refreshGlossary && rec.glossary && rec.glossary.trim()) {
       return { ok: true, glossary: rec.glossary, pageCount: Number(body.pageCount) || 0 };
     }
-    if (!cfg.apiKey) {
+    if (!hasAnyDirectProviderKey(cfg)) {
       return { ok: true, glossary: rec.glossary || "", pageCount: Number(body.pageCount) || 0 };
     }
     const sys = `你是一名学术论文术语提炼助手。根据论文标题与开头节选，提炼一份简短精准的领域与术语对照表。
@@ -697,7 +934,7 @@ async function directBackendHandle(path, method, payload, cfg) {
         pending.push(s);
       }
     }
-    if (pending.length > 0 && cfg.apiKey) {
+    if (pending.length > 0 && hasAnyDirectProviderKey(cfg)) {
       const sys = `你是英文学术论文的“批量中英意群色彩对齐器”。你会一次性收到多条连续的英文论文句子，请为每一条生成独立的意群对齐结果。
 严格规则：
 1. 对每条句子（按 index 0, 1, 2... 对应）：
@@ -757,7 +994,7 @@ async function directBackendHandle(path, method, payload, cfg) {
     }
     parts.push(`【用户的当前疑问】\n${body.question || ""}`);
 
-    const raw = await callDirectChatCompletion(cfg, sys, parts.join("\n\n"), body.model || "");
+    const raw = await callDirectChatCompletion(cfg, sys, parts.join("\n\n"), body.model || "", body.effort || "");
     const parsed = extractJsonObjectFromLLM(raw);
     const answer = typeof parsed?.answer === "string" && parsed.answer.trim() ? parsed.answer.trim() : raw;
     const validCats = new Set(["vocab", "syntax", "concept", "insight", "caveat"]);
@@ -906,6 +1143,10 @@ async function directBackendHandle(path, method, payload, cfg) {
 
 async function daemonRequest(path, method = "GET", payload = null) {
   const { mode, cfg } = await resolveActiveBackendMode(false);
+  // If user explicitly chose a direct provider model in Ask, dispatch straight to that Direct API provider
+  if (path === "/api/sentence/ask" && payload && typeof payload.model === "string" && payload.model.startsWith("direct::")) {
+    return await directBackendHandle(path, method, payload, cfg);
+  }
   if (mode === "direct") {
     return await directBackendHandle(path, method, payload, cfg);
   }
@@ -930,7 +1171,7 @@ async function daemonRequest(path, method = "GET", payload = null) {
     if (String(err).includes("NetworkError") || String(err).includes("Failed to fetch")) {
       _daemonProbeCache.available = false;
       _daemonProbeCache.checkedAt = Date.now();
-      if (cfg.mode === "auto" && cfg.apiKey) {
+      if (cfg.mode === "auto" && hasAnyDirectProviderKey(cfg)) {
         return await directBackendHandle(path, method, payload, cfg);
       }
       throw new Error("未连接到 Lector.app 本地服务，可在侧边栏「设置」改用直连 API");
@@ -1658,7 +1899,14 @@ class LectorReaderController {
     this.askInputDraft = "";
     this.availableModels = DEFAULT_ASK_MODELS.slice();
     this.selectedAskModel = this.loadAskModel();
+    this.selectedAskEffort = this.loadAskEffort();
     this.modelsLoaded = false;
+    this.settingsModelSearch = "";
+    this.settingsAddingProvider = false;
+    this.settingsKeyVisible = false;
+    this.settingsProviderStatus = "";
+    this.settingsFetchingModels = false;
+    this.settingsTestingProvider = false;
     this.annotationStyleConfig = this.loadAnnotationStyleConfig();
     this.annotationIndexMap = new Map(); // annotationKey -> { category, tags, source }
     this.annotationIndexLoadedForPath = null;
@@ -1732,7 +1980,17 @@ class LectorReaderController {
   loadAskModel() {
     try {
       const saved = Zotero.Prefs.get(ASK_MODEL_PREF_KEY, true);
-      if (saved && typeof saved === "string" && saved.trim()) return saved.trim();
+      if (saved && typeof saved === "string" && saved.trim()) {
+        let s = saved.trim();
+        // Auto-migrate legacy coupled agy model IDs like "gemini-4-hydrogen-low" -> "gemini-4-hydrogen"
+        for (const suf of ["-xhigh", "-high", "-medium", "-low"]) {
+          if (!s.startsWith("direct::") && s.endsWith(suf)) {
+            s = s.slice(0, -suf.length);
+            break;
+          }
+        }
+        return s;
+      }
     } catch (_) {}
     return DEFAULT_ASK_MODELS[0].id;
   }
@@ -1743,28 +2001,119 @@ class LectorReaderController {
     try {
       Zotero.Prefs.set(ASK_MODEL_PREF_KEY, modelId, true);
     } catch (_) {}
+    const meta = this.getSelectedAskModelMeta();
+    if (meta && Array.isArray(meta.efforts) && meta.efforts.length > 0) {
+      if (!meta.efforts.includes(this.selectedAskEffort)) {
+        this.saveAskEffort(meta.defaultEffort || meta.efforts[0]);
+      }
+    }
+  }
+
+  loadAskEffort() {
+    try {
+      const saved = Zotero.Prefs.get(ASK_EFFORT_PREF_KEY, true);
+      if (saved && THINKING_EFFORT_META[saved]) return saved;
+      const legacy = Zotero.Prefs.get(ASK_MODEL_PREF_KEY, true);
+      if (legacy && typeof legacy === "string") {
+        for (const suf of ["xhigh", "high", "medium", "low"]) {
+          if (legacy.endsWith(`-${suf}`)) return suf;
+        }
+      }
+    } catch (_) {}
+    return "low";
+  }
+
+  saveAskEffort(effort) {
+    if (!effort || !THINKING_EFFORT_META[effort]) return;
+    this.selectedAskEffort = effort;
+    try {
+      Zotero.Prefs.set(ASK_EFFORT_PREF_KEY, effort, true);
+    } catch (_) {}
+  }
+
+  getSelectedAskModelMeta() {
+    return this.availableModels.find((m) => m.id === this.selectedAskModel) || this.availableModels[0] || DEFAULT_ASK_MODELS[0];
+  }
+
+  getEffectiveAskEffort() {
+    const meta = this.getSelectedAskModelMeta();
+    const efforts = Array.isArray(meta?.efforts) ? meta.efforts : [];
+    if (!efforts.length) return "off";
+    if (efforts.includes(this.selectedAskEffort)) return this.selectedAskEffort;
+    return meta.defaultEffort && efforts.includes(meta.defaultEffort) ? meta.defaultEffort : efforts[0];
   }
 
   async loadAvailableModels() {
     if (this.modelsLoaded) return;
     try {
-      const res = await daemonRequest("/api/models", "GET");
-      if (Array.isArray(res?.models) && res.models.length > 0) {
-        this.availableModels = res.models;
+      const { mode, cfg } = await resolveActiveBackendMode(false);
+      const merged = [];
+      const seen = new Set();
+      let defaultModel = "";
+      let defaultEffort = "";
+
+      if (mode === "daemon") {
+        try {
+          const fetchFn = getPrivilegedFetch();
+          const resp = await fetchFn(`${cfg.daemonUrl}/api/models`, { method: "GET" });
+          const res = await resp.json().catch(() => ({}));
+          if (Array.isArray(res?.models)) {
+            defaultModel = res.defaultModel || "";
+            defaultEffort = res.defaultEffort || "";
+            for (const m of res.models) {
+              if (!m?.id || seen.has(m.id)) continue;
+              seen.add(m.id);
+              merged.push({
+                id: m.id,
+                name: m.name || m.id,
+                tag: m.tag || "",
+                provider: m.provider || "agy",
+                providerName: m.providerName || "Antigravity CLI",
+                efforts: Array.isArray(m.efforts) ? m.efforts : [],
+                defaultEffort: m.defaultEffort || "low",
+                effortMode: m.effortMode || "suffix"
+              });
+            }
+          }
+        } catch (_) {}
+      }
+
+      if (cfg.mode !== "daemon") {
+        const directModels = getDirectModelCatalog(cfg);
+        for (const dm of directModels) {
+          if (seen.has(dm.id)) continue;
+          seen.add(dm.id);
+          merged.push(dm);
+        }
+      }
+
+      if (merged.length > 0) {
+        this.availableModels = merged;
         if (!this.availableModels.some((m) => m.id === this.selectedAskModel)) {
-          this.selectedAskModel = res.defaultModel || this.availableModels[0].id;
+          this.selectedAskModel = (defaultModel && this.availableModels.some((m) => m.id === defaultModel))
+            ? defaultModel
+            : this.availableModels[0].id;
         }
-        this.modelsLoaded = true;
-        if (this.askPanelEl && this.sidebarMode === "ask" && this.askTab === "current") {
-          this.renderAskPanelContent(false);
+        const activeMeta = this.getSelectedAskModelMeta();
+        if (activeMeta?.efforts?.length && !activeMeta.efforts.includes(this.selectedAskEffort)) {
+          this.selectedAskEffort = defaultEffort && activeMeta.efforts.includes(defaultEffort)
+            ? defaultEffort
+            : (activeMeta.defaultEffort || activeMeta.efforts[0]);
         }
+      } else if (cfg.mode === "direct") {
+        this.availableModels = [];
+      }
+
+      this.modelsLoaded = true;
+      if (this.askPanelEl && this.sidebarMode === "ask" && this.askTab === "current") {
+        this.renderAskPanelContent(false);
       }
     } catch (_) {}
   }
 
   getSelectedAskModelLabel() {
     const found = this.availableModels.find((m) => m.id === this.selectedAskModel);
-    return found ? found.name : this.selectedAskModel || "Gemini Hydrogen 低";
+    return found ? found.name : (this.availableModels.length ? this.availableModels[0].name : "未配置模型");
   }
 
   loadAnnotationStyleConfig() {
@@ -2956,9 +3305,23 @@ class LectorReaderController {
         .lector-ask-textarea { color: #F9FAFB !important; }
         .lector-model-btn { color: #D1D5DB !important; }
         .lector-model-btn:hover { background: rgba(255, 255, 255, 0.08) !important; color: #F9FAFB !important; }
-        .lector-model-menu { background: #232630 !important; border-color: rgba(255, 255, 255, 0.16) !important; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48) !important; }
-        .lector-model-opt:hover { background: rgba(255, 255, 255, 0.09) !important; }
-        .lector-model-opt.selected { background: rgba(59, 130, 246, 0.22) !important; color: #93C5FD !important; }
+        .lector-picker-pill { background: rgba(255, 255, 255, 0.07) !important; border-color: rgba(255, 255, 255, 0.11) !important; color: #E5E7EB !important; }
+        .lector-picker-pill:hover { background: rgba(255, 255, 255, 0.12) !important; border-color: rgba(255, 255, 255, 0.20) !important; color: #FFFFFF !important; }
+        .lector-picker-pill.open { background: rgba(59, 130, 246, 0.18) !important; border-color: rgba(96, 165, 250, 0.45) !important; color: #93C5FD !important; }
+        .lector-picker-pill.effort-strong { background: rgba(59, 130, 246, 0.15) !important; border-color: rgba(96, 165, 250, 0.34) !important; color: #93C5FD !important; }
+        .lector-popover-menu { background: rgba(31, 34, 43, 0.98) !important; border-color: rgba(255, 255, 255, 0.15) !important; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.56), 0 2px 8px rgba(0, 0, 0, 0.32) !important; }
+        .lector-popover-group-title { color: #9CA3AF !important; }
+        .lector-popover-opt { color: #E5E7EB !important; }
+        .lector-popover-opt:hover { background: rgba(255, 255, 255, 0.08) !important; }
+        .lector-popover-opt.selected { background: rgba(59, 130, 246, 0.16) !important; color: #FFFFFF !important; }
+        .lector-popover-tag { background: rgba(255, 255, 255, 0.08) !important; color: #9CA3AF !important; }
+        .lector-popover-divider { background: rgba(255, 255, 255, 0.10) !important; }
+        .lector-popover-footer-btn { color: #9CA3AF !important; }
+        .lector-popover-footer-btn:hover { background: rgba(255, 255, 255, 0.07) !important; color: #F3F4F6 !important; }
+        .lector-model-catalog-list { background: rgba(0, 0, 0, 0.22) !important; border-color: rgba(255, 255, 255, 0.11) !important; }
+        .lector-model-catalog-row:hover { background: rgba(255, 255, 255, 0.07) !important; }
+        .lector-model-catalog-row.checked { background: rgba(59, 130, 246, 0.14) !important; }
+        .lector-select-input { background: #16181E !important; color: #F9FAFB !important; border-color: rgba(255, 255, 255, 0.16) !important; }
         .lector-send-circle { background: #F9FAFB !important; color: #111827 !important; }
         .lector-send-circle:disabled { background: rgba(255, 255, 255, 0.14) !important; color: rgba(255, 255, 255, 0.35) !important; }
         .lector-ask-chip { background: rgba(255,255,255,0.07) !important; color: #D1D5DB !important; border-color: rgba(255,255,255,0.12) !important; }
@@ -3809,58 +4172,98 @@ class LectorReaderController {
         align-items: center;
         justify-content: space-between;
         margin-top: 8px;
-        gap: 8px;
+        gap: 6px;
       }
-      .lector-model-wrap {
+      .lector-composer-controls {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        flex: 1;
+      }
+      .lector-picker-wrap {
         position: relative;
         min-width: 0;
       }
-      .lector-model-btn {
+      .lector-picker-pill {
         display: inline-flex;
         align-items: center;
         gap: 5px;
-        max-width: 230px;
-        border: none;
-        background: transparent;
+        height: 27px;
+        max-width: 190px;
+        padding: 0 8px;
+        border-radius: 9px;
+        border: 1px solid rgba(15, 23, 42, 0.10);
+        background: rgba(15, 23, 42, 0.04);
         color: #374151;
-        padding: 4px 8px;
-        margin-left: -4px;
-        border-radius: 8px;
+        font-family: inherit;
         font-size: 12px;
         font-weight: 500;
         cursor: pointer;
-        transition: background 0.12s ease, color 0.12s ease;
+        white-space: nowrap;
+        transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
       }
-      .lector-model-btn:hover {
-        background: rgba(15, 23, 42, 0.06);
+      .lector-picker-pill:hover {
+        background: rgba(15, 23, 42, 0.075);
+        border-color: rgba(15, 23, 42, 0.18);
         color: #111827;
       }
-      .lector-model-name {
+      .lector-picker-pill.open {
+        background: rgba(37, 99, 235, 0.09);
+        border-color: rgba(37, 99, 235, 0.36);
+        color: #1D4ED8;
+      }
+      .lector-picker-pill.effort-strong {
+        background: rgba(37, 99, 235, 0.08);
+        border-color: rgba(37, 99, 235, 0.28);
+        color: #1D4ED8;
+      }
+      .lector-picker-text {
         white-space: nowrap;
         overflow: hidden;
         text-overflow: ellipsis;
+        min-width: 0;
       }
-      .lector-model-menu {
+      .lector-popover-menu {
         position: absolute;
         bottom: calc(100% + 8px);
         left: 0;
-        width: 236px;
-        max-height: 260px;
+        min-width: 248px;
+        max-width: 300px;
+        max-height: 310px;
         overflow-y: auto;
-        background: #FFFFFF;
-        border: 1px solid rgba(15, 23, 42, 0.15);
-        border-radius: 12px;
-        padding: 5px;
-        box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18);
-        z-index: 60;
+        background: rgba(255, 255, 255, 0.98);
+        backdrop-filter: blur(16px);
+        border: 1px solid rgba(15, 23, 42, 0.12);
+        border-radius: 13px;
+        padding: 6px;
+        box-shadow: 0 14px 36px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.06);
+        z-index: 80;
+        box-sizing: border-box;
       }
-      .lector-model-opt {
+      .lector-popover-menu.effort-menu {
+        min-width: 196px;
+        max-width: 220px;
+      }
+      .lector-popover-group-title {
+        font-size: 10.5px;
+        font-weight: 600;
+        letter-spacing: 0.02em;
+        color: #6B7280;
+        padding: 6px 8px 3px;
+        user-select: none;
+      }
+      .lector-popover-group-title:first-child {
+        padding-top: 3px;
+      }
+      .lector-popover-opt {
         width: 100%;
         border: none;
         background: transparent;
-        color: inherit;
-        padding: 7px 9px;
+        color: #1F2937;
+        padding: 7px 8px;
         border-radius: 8px;
+        font-family: inherit;
         font-size: 12.5px;
         display: flex;
         align-items: center;
@@ -3868,14 +4271,140 @@ class LectorReaderController {
         gap: 8px;
         cursor: pointer;
         text-align: left;
+        transition: background 0.1s ease;
       }
-      .lector-model-opt:hover {
-        background: rgba(15, 23, 42, 0.06);
+      .lector-popover-opt:hover {
+        background: rgba(15, 23, 42, 0.055);
       }
-      .lector-model-opt.selected {
-        background: rgba(37, 99, 235, 0.12);
-        color: #2563EB;
+      .lector-popover-opt.selected {
+        background: rgba(37, 99, 235, 0.09);
+        color: #111827;
         font-weight: 600;
+      }
+      .lector-popover-opt-main {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        flex: 1;
+      }
+      .lector-popover-opt-name {
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+      .lector-popover-tag {
+        flex-shrink: 0;
+        padding: 1px 5px;
+        border-radius: 5px;
+        background: rgba(15, 23, 42, 0.06);
+        color: #6B7280;
+        font-size: 10.5px;
+        font-weight: 500;
+      }
+      .lector-popover-check {
+        color: #2563EB;
+        flex-shrink: 0;
+        display: inline-flex;
+        align-items: center;
+      }
+      .lector-popover-divider {
+        height: 1px;
+        margin: 5px 4px;
+        background: rgba(15, 23, 42, 0.09);
+      }
+      .lector-popover-footer-btn {
+        width: 100%;
+        border: none;
+        background: transparent;
+        color: #4B5563;
+        padding: 6px 8px;
+        border-radius: 8px;
+        font-family: inherit;
+        font-size: 12px;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        cursor: pointer;
+        text-align: left;
+      }
+      .lector-popover-footer-btn:hover {
+        background: rgba(15, 23, 42, 0.055);
+        color: #111827;
+      }
+      .lector-provider-dot {
+        width: 6px;
+        height: 6px;
+        border-radius: 999px;
+        background: #10B981;
+        flex-shrink: 0;
+      }
+      .lector-input-with-btn {
+        display: flex;
+        align-items: center;
+        gap: 5px;
+      }
+      .lector-model-catalog-list {
+        max-height: 184px;
+        overflow-y: auto;
+        border-radius: 9px;
+        border: 1px solid rgba(15, 23, 42, 0.11);
+        background: rgba(15, 23, 42, 0.025);
+        padding: 4px;
+        display: flex;
+        flex-direction: column;
+        gap: 2px;
+      }
+      .lector-model-catalog-row {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 5px 7px;
+        border-radius: 6px;
+        border: none;
+        background: transparent;
+        color: inherit;
+        font-family: inherit;
+        font-size: 12px;
+        cursor: pointer;
+        text-align: left;
+        width: 100%;
+      }
+      .lector-model-catalog-row:hover {
+        background: rgba(15, 23, 42, 0.055);
+      }
+      .lector-model-catalog-row.checked {
+        background: rgba(37, 99, 235, 0.09);
+      }
+      .lector-check-box {
+        width: 14px;
+        height: 14px;
+        border-radius: 4px;
+        border: 1.5px solid rgba(128, 128, 128, 0.45);
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        flex-shrink: 0;
+        color: #FFFFFF;
+      }
+      .lector-check-box.checked {
+        background: #2563EB;
+        border-color: #2563EB;
+      }
+      .lector-select-input {
+        width: 100%;
+        box-sizing: border-box;
+        padding: 6px 9px;
+        border-radius: 7px;
+        border: 1px solid rgba(15, 23, 42, 0.16);
+        background: #FFFFFF;
+        color: #111827;
+        font-family: inherit;
+        font-size: 12.5px;
+        outline: none;
+      }
+      .lector-select-input:focus {
+        border-color: rgba(37, 99, 235, 0.55);
       }
       .lector-send-circle {
         width: 30px;
@@ -6178,7 +6707,7 @@ class LectorReaderController {
       if (mode === "daemon") {
         liveBadge.textContent = "本地 Lector.app 已连接";
         liveBadge.style.color = "#059669";
-      } else if (draft.apiKey) {
+      } else if (hasAnyDirectProviderKey(draft)) {
         liveBadge.textContent = "直连 API 就绪";
         liveBadge.style.color = "#059669";
       } else {
@@ -6222,139 +6751,473 @@ class LectorReaderController {
     modeBlock.append(modeHead, modeGrid, modeDesc);
     view.appendChild(modeBlock);
 
-    const statusLine = rDoc.createElement("div");
-    statusLine.style.cssText = "font-size:12px;line-height:1.45;min-height:16px;";
-
-    // 2. Direct OpenAI-Compatible API Block
+    // 2. Multi-Provider & Model Management Block
     if (draft.mode !== "daemon") {
       const apiBlock = rDoc.createElement("div");
       apiBlock.className = "lector-style-block";
 
       const apiHead = rDoc.createElement("div");
       apiHead.className = "lector-style-heading";
-      apiHead.innerHTML = `<span>直连 API 配置</span><span class="lector-muted" style="font-weight:400;font-size:11px;">OpenAI 兼容格式</span>`;
+      apiHead.innerHTML = `<span>服务商与模型管理</span><span class="lector-muted" style="font-weight:400;font-size:11px;">独立保存</span>`;
+      apiBlock.appendChild(apiHead);
 
-      const presetRow = rDoc.createElement("div");
-      presetRow.className = "lector-preset-row";
+      // Provider tabs row (+ Add custom provider)
+      const providerRow = rDoc.createElement("div");
+      providerRow.className = "lector-preset-row";
 
-      const baseUrlInput = rDoc.createElement("input");
-      baseUrlInput.className = "lector-field-input";
-      baseUrlInput.placeholder = "接口地址";
-      baseUrlInput.value = draft.baseUrl;
-
-      const apiKeyInput = rDoc.createElement("input");
-      apiKeyInput.className = "lector-field-input";
-      apiKeyInput.type = "password";
-      apiKeyInput.placeholder = "粘贴 API Key";
-      apiKeyInput.value = draft.apiKey;
-
-      const transModelInput = rDoc.createElement("input");
-      transModelInput.className = "lector-field-input";
-      transModelInput.placeholder = "模型名称";
-      transModelInput.value = draft.translationModel;
-
-      const askModelsInput = rDoc.createElement("input");
-      askModelsInput.className = "lector-field-input";
-      askModelsInput.placeholder = "逗号分隔模型名";
-      askModelsInput.value = draft.askModels;
-
-      for (const key of ["deepseek", "openai", "openrouter", "siliconflow", "custom"]) {
-        const p = DIRECT_API_PRESETS[key];
+      for (const p of draft.providers) {
         const pb = rDoc.createElement("button");
-        pb.className = draft.preset === key ? "lector-ann-filter-pill active" : "lector-ann-filter-pill";
-        pb.textContent = p.name;
+        pb.className = draft.activeProviderId === p.id && !this.settingsAddingProvider
+          ? "lector-ann-filter-pill active"
+          : "lector-ann-filter-pill";
+        if (p.apiKey && p.apiKey.trim()) {
+          const dot = rDoc.createElement("span");
+          dot.className = "lector-provider-dot";
+          pb.appendChild(dot);
+        }
+        const label = rDoc.createElement("span");
+        label.textContent = p.name;
+        pb.appendChild(label);
         pb.onclick = () => {
-          draft.preset = key;
-          if (key !== "custom") {
-            draft.baseUrl = p.baseUrl;
-            draft.translationModel = p.translationModel;
-            draft.askModels = p.askModels;
-          }
+          draft.activeProviderId = p.id;
+          this.settingsAddingProvider = false;
+          this.settingsKeyVisible = false;
+          this.settingsModelSearch = "";
+          this.settingsProviderStatus = "";
           saveBackendConfig(draft);
-          this.modelsLoaded = false;
-          this.loadAvailableModels();
           this.renderAskPanelContent(false);
         };
-        presetRow.appendChild(pb);
+        providerRow.appendChild(pb);
       }
 
-      const makeField = (labelText, inputEl) => {
+      const addProvBtn = rDoc.createElement("button");
+      addProvBtn.className = this.settingsAddingProvider ? "lector-ann-filter-pill active" : "lector-ann-filter-pill";
+      addProvBtn.textContent = "+ 添加";
+      addProvBtn.onclick = () => {
+        this.settingsAddingProvider = !this.settingsAddingProvider;
+        this.settingsProviderStatus = "";
+        this.renderAskPanelContent(false);
+      };
+      providerRow.appendChild(addProvBtn);
+      apiBlock.appendChild(providerRow);
+
+      const makeField = (labelText, controlEl) => {
         const g = rDoc.createElement("div");
         g.className = "lector-field-group";
         const l = rDoc.createElement("label");
         l.className = "lector-field-label";
         l.textContent = labelText;
-        g.append(l, inputEl);
+        g.append(l, controlEl);
         return g;
       };
 
-      const commitDraft = () => {
-        draft.apiKey = apiKeyInput.value.trim();
-        draft.baseUrl = baseUrlInput.value.trim();
-        draft.translationModel = transModelInput.value.trim();
-        draft.askModels = askModelsInput.value.trim();
-        saveBackendConfig(draft);
-        this.modelsLoaded = false;
-        this.loadAvailableModels();
-      };
+      if (this.settingsAddingProvider) {
+        const nameInput = rDoc.createElement("input");
+        nameInput.className = "lector-field-input";
+        nameInput.placeholder = "服务商名称";
 
-      const actRow = rDoc.createElement("div");
-      actRow.style.cssText = "display:flex;gap:8px;align-items:center;margin-top:2px;";
+        const urlInput = rDoc.createElement("input");
+        urlInput.className = "lector-field-input";
+        urlInput.placeholder = "接口地址";
 
-      const saveBtn = rDoc.createElement("button");
-      saveBtn.className = "lector-btn lector-btn-primary";
-      saveBtn.style.cssText = "padding:5px 12px;font-size:12px;";
-      saveBtn.textContent = "保存配置";
-      saveBtn.onclick = () => {
-        commitDraft();
-        statusLine.style.color = "#059669";
-        statusLine.textContent = "已保存配置";
-        if (this.currentErrorMsg) {
-          this.currentErrorMsg = null;
-          this.retranslateCurrent();
+        const createRow = rDoc.createElement("div");
+        createRow.style.cssText = "display:flex;gap:8px;align-items:center;";
+
+        const confirmAdd = rDoc.createElement("button");
+        confirmAdd.className = "lector-btn lector-btn-primary";
+        confirmAdd.style.cssText = "padding:5px 12px;font-size:12px;";
+        confirmAdd.textContent = "创建";
+        confirmAdd.onclick = () => {
+          const n = nameInput.value.trim();
+          const u = urlInput.value.trim();
+          if (!n) return;
+          const newId = `custom_${Date.now()}`;
+          draft.providers.push({
+            id: newId,
+            name: n,
+            baseUrl: u,
+            apiKey: "",
+            enabledModels: [],
+            fetchedModels: [],
+            isBuiltin: false
+          });
+          draft.activeProviderId = newId;
+          this.settingsAddingProvider = false;
+          this.settingsProviderStatus = "";
+          saveBackendConfig(draft);
+          this.renderAskPanelContent(false);
+        };
+
+        const cancelAdd = rDoc.createElement("button");
+        cancelAdd.className = "lector-btn";
+        cancelAdd.style.cssText = "padding:5px 10px;font-size:12px;";
+        cancelAdd.textContent = "取消";
+        cancelAdd.onclick = () => {
+          this.settingsAddingProvider = false;
+          this.renderAskPanelContent(false);
+        };
+
+        createRow.append(confirmAdd, cancelAdd);
+        apiBlock.append(
+          makeField("名称", nameInput),
+          makeField("Base URL", urlInput),
+          createRow
+        );
+      } else {
+        const curProvider = getProviderById(draft, draft.activeProviderId) || draft.providers[0];
+
+        if (!curProvider.isBuiltin) {
+          const customHead = rDoc.createElement("div");
+          customHead.style.cssText = "display:flex;align-items:center;justify-content:space-between;";
+          const cn = rDoc.createElement("span");
+          cn.style.cssText = "font-size:12px;font-weight:600;";
+          cn.textContent = curProvider.name;
+          const delProvBtn = rDoc.createElement("button");
+          delProvBtn.className = "lector-btn";
+          delProvBtn.style.cssText = "padding:2px 7px;font-size:11px;color:#DC2626;";
+          delProvBtn.textContent = "删除";
+          delProvBtn.onclick = () => {
+            draft.providers = draft.providers.filter((x) => x.id !== curProvider.id);
+            draft.activeProviderId = draft.providers[0]?.id || "deepseek";
+            saveBackendConfig(draft);
+            this.modelsLoaded = false;
+            this.loadAvailableModels();
+            this.renderAskPanelContent(false);
+          };
+          customHead.append(cn, delProvBtn);
+          apiBlock.appendChild(customHead);
         }
-      };
 
-      const testBtn = rDoc.createElement("button");
-      testBtn.className = "lector-btn";
-      testBtn.style.cssText = "padding:5px 10px;font-size:12px;";
-      testBtn.textContent = "测试连接";
-      testBtn.onclick = async () => {
-        commitDraft();
-        testBtn.disabled = true;
-        testBtn.innerHTML = "";
-        testBtn.appendChild(this.buildButtonSpinner(rDoc));
-        statusLine.style.color = "inherit";
-        statusLine.textContent = "正在测试连接";
-        try {
-          const reply = await callDirectChatCompletion(
-            draft,
-            "Reply with OK only.",
-            "Ping",
-            draft.translationModel
-          );
-          statusLine.style.color = "#059669";
-          statusLine.textContent = `连接成功：${reply.slice(0, 32)}`;
-        } catch (err) {
-          statusLine.style.color = "#DC2626";
-          statusLine.textContent = err.message || "连接失败";
-        } finally {
-          testBtn.disabled = false;
+        // API Key with show/hide toggle
+        const keyWrap = rDoc.createElement("div");
+        keyWrap.className = "lector-input-with-btn";
+        const apiKeyInput = rDoc.createElement("input");
+        apiKeyInput.className = "lector-field-input";
+        apiKeyInput.type = this.settingsKeyVisible ? "text" : "password";
+        apiKeyInput.placeholder = "粘贴 API Key";
+        apiKeyInput.value = curProvider.apiKey || "";
+
+        const eyeBtn = rDoc.createElement("button");
+        eyeBtn.className = "lector-btn";
+        eyeBtn.style.cssText = "padding:5px 7px;flex-shrink:0;";
+        eyeBtn.title = this.settingsKeyVisible ? "隐藏" : "显示";
+        eyeBtn.innerHTML = this.settingsKeyVisible
+          ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`
+          : `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
+        eyeBtn.onclick = () => {
+          curProvider.apiKey = apiKeyInput.value.trim();
+          saveBackendConfig(draft);
+          this.settingsKeyVisible = !this.settingsKeyVisible;
+          this.renderAskPanelContent(false);
+        };
+        keyWrap.append(apiKeyInput, eyeBtn);
+
+        const baseUrlInput = rDoc.createElement("input");
+        baseUrlInput.className = "lector-field-input";
+        baseUrlInput.placeholder = "接口地址";
+        baseUrlInput.value = curProvider.baseUrl || "";
+
+        const commitProviderInputs = () => {
+          curProvider.apiKey = apiKeyInput.value.trim();
+          curProvider.baseUrl = baseUrlInput.value.trim();
+          saveBackendConfig(draft);
+          this.modelsLoaded = false;
+          this.loadAvailableModels();
+        };
+
+        apiKeyInput.onchange = () => commitProviderInputs();
+        baseUrlInput.onchange = () => commitProviderInputs();
+
+        // Action row: 获取模型 / 测试连接 / 保存
+        const actRow = rDoc.createElement("div");
+        actRow.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;align-items:center;";
+
+        const fetchModelsBtn = rDoc.createElement("button");
+        fetchModelsBtn.className = "lector-btn lector-btn-primary";
+        fetchModelsBtn.style.cssText = "padding:5px 10px;font-size:12px;";
+        fetchModelsBtn.disabled = this.settingsFetchingModels;
+        if (this.settingsFetchingModels) {
+          fetchModelsBtn.appendChild(this.buildButtonSpinner(rDoc));
+        } else {
+          fetchModelsBtn.textContent = "获取模型";
+        }
+        fetchModelsBtn.onclick = async () => {
+          commitProviderInputs();
+          this.settingsFetchingModels = true;
+          this.settingsProviderStatus = "正在从接口拉取模型列表";
+          this.renderAskPanelContent(false);
+          try {
+            const ids = await fetchProviderModelsFromAPI(curProvider);
+            curProvider.fetchedModels = ids;
+            saveBackendConfig(draft);
+            this.settingsProviderStatus = ids.length
+              ? `已获取 ${ids.length} 个模型，可在下方勾选启用`
+              : "接口返回为空，可手动添加模型名";
+          } catch (err) {
+            this.settingsProviderStatus = err.message || "获取模型失败";
+          } finally {
+            this.settingsFetchingModels = false;
+            this.renderAskPanelContent(false);
+          }
+        };
+
+        const testBtn = rDoc.createElement("button");
+        testBtn.className = "lector-btn";
+        testBtn.style.cssText = "padding:5px 10px;font-size:12px;";
+        testBtn.disabled = this.settingsTestingProvider;
+        if (this.settingsTestingProvider) {
+          testBtn.appendChild(this.buildButtonSpinner(rDoc));
+        } else {
           testBtn.textContent = "测试连接";
         }
-      };
+        testBtn.onclick = async () => {
+          commitProviderInputs();
+          this.settingsTestingProvider = true;
+          this.settingsProviderStatus = "正在测试连接";
+          this.renderAskPanelContent(false);
+          try {
+            const testModel = curProvider.enabledModels[0] || curProvider.fetchedModels[0] || "";
+            const reply = await callDirectChatCompletion(curProvider, "Reply with OK only.", "Ping", testModel);
+            this.settingsProviderStatus = `连接成功：${reply.slice(0, 28)}`;
+          } catch (err) {
+            this.settingsProviderStatus = err.message || "连接失败";
+          } finally {
+            this.settingsTestingProvider = false;
+            this.renderAskPanelContent(false);
+          }
+        };
 
-      actRow.append(saveBtn, testBtn);
-      apiBlock.append(
-        apiHead,
-        presetRow,
-        makeField("API Key", apiKeyInput),
-        makeField("Base URL", baseUrlInput),
-        makeField("默认翻译模型", transModelInput),
-        makeField("问答切换模型", askModelsInput),
-        actRow,
-        statusLine
-      );
+        const saveBtn = rDoc.createElement("button");
+        saveBtn.className = "lector-btn";
+        saveBtn.style.cssText = "padding:5px 10px;font-size:12px;";
+        saveBtn.textContent = "保存";
+        saveBtn.onclick = () => {
+          commitProviderInputs();
+          this.settingsProviderStatus = `已保存 ${curProvider.name} 配置`;
+          if (this.currentErrorMsg) {
+            this.currentErrorMsg = null;
+            this.retranslateCurrent();
+          }
+          this.renderAskPanelContent(false);
+        };
+
+        actRow.append(fetchModelsBtn, testBtn, saveBtn);
+
+        apiBlock.append(
+          makeField("API Key", keyWrap),
+          makeField("Base URL", baseUrlInput),
+          actRow
+        );
+
+        if (this.settingsProviderStatus) {
+          const sLine = rDoc.createElement("div");
+          const isErr = /失败|未配置|请先/.test(this.settingsProviderStatus);
+          const isOk = /成功|已获取|已保存/.test(this.settingsProviderStatus);
+          sLine.style.cssText = `font-size:11.5px;line-height:1.45;color:${isErr ? "#DC2626" : isOk ? "#059669" : "inherit"};`;
+          sLine.textContent = this.settingsProviderStatus;
+          apiBlock.appendChild(sLine);
+        }
+
+        // Enabled models chips for this provider
+        const enabledGroup = rDoc.createElement("div");
+        enabledGroup.className = "lector-field-group";
+        const enabledHead = rDoc.createElement("div");
+        enabledHead.style.cssText = "display:flex;align-items:center;justify-content:space-between;";
+        const enabledLabel = rDoc.createElement("span");
+        enabledLabel.className = "lector-field-label";
+        enabledLabel.textContent = `已启用模型 (${curProvider.enabledModels.length})`;
+        enabledHead.appendChild(enabledLabel);
+        enabledGroup.appendChild(enabledHead);
+
+        const chipRow = rDoc.createElement("div");
+        chipRow.className = "lector-tag-row";
+        if (!curProvider.enabledModels.length) {
+          const noneTxt = rDoc.createElement("span");
+          noneTxt.className = "lector-muted";
+          noneTxt.style.fontSize = "11.5px";
+          noneTxt.textContent = "暂未启用模型，点击「获取模型」或在下方手动添加";
+          chipRow.appendChild(noneTxt);
+        } else {
+          for (const mId of curProvider.enabledModels) {
+            const chip = rDoc.createElement("span");
+            chip.className = "lector-tag-chip";
+            const t = rDoc.createElement("span");
+            t.textContent = mId;
+            const del = rDoc.createElement("button");
+            del.className = "lector-tag-del";
+            del.textContent = "×";
+            del.title = "停用此模型";
+            del.onclick = () => {
+              curProvider.enabledModels = curProvider.enabledModels.filter((x) => x !== mId);
+              saveBackendConfig(draft);
+              this.modelsLoaded = false;
+              this.loadAvailableModels();
+              this.renderAskPanelContent(false);
+            };
+            chip.append(t, del);
+            chipRow.appendChild(chip);
+          }
+        }
+        enabledGroup.appendChild(chipRow);
+
+        // Manual add fallback
+        const manualWrap = rDoc.createElement("div");
+        manualWrap.className = "lector-input-with-btn";
+        manualWrap.style.marginTop = "4px";
+        const manualInput = rDoc.createElement("input");
+        manualInput.className = "lector-field-input";
+        manualInput.placeholder = "手动添加模型";
+        const manualBtn = rDoc.createElement("button");
+        manualBtn.className = "lector-btn";
+        manualBtn.style.cssText = "padding:5px 9px;flex-shrink:0;";
+        manualBtn.textContent = "添加";
+        const doManualAdd = () => {
+          const val = manualInput.value.trim();
+          if (!val) return;
+          if (!curProvider.enabledModels.includes(val)) {
+            curProvider.enabledModels.push(val);
+            saveBackendConfig(draft);
+            this.modelsLoaded = false;
+            this.loadAvailableModels();
+            this.renderAskPanelContent(false);
+          }
+        };
+        manualBtn.onclick = doManualAdd;
+        manualInput.onkeydown = (ev) => {
+          if (ev.key === "Enter") {
+            ev.preventDefault();
+            doManualAdd();
+          }
+        };
+        manualWrap.append(manualInput, manualBtn);
+        enabledGroup.appendChild(manualWrap);
+        apiBlock.appendChild(enabledGroup);
+
+        // Fetched models searchable checklist
+        if (curProvider.fetchedModels.length > 0) {
+          const catGroup = rDoc.createElement("div");
+          catGroup.className = "lector-field-group";
+
+          const catHead = rDoc.createElement("div");
+          catHead.style.cssText = "display:flex;align-items:center;justify-content:space-between;";
+          const catLabel = rDoc.createElement("span");
+          catLabel.className = "lector-field-label";
+          catLabel.textContent = `接口可用模型 (${curProvider.fetchedModels.length})`;
+          catHead.appendChild(catLabel);
+          catGroup.appendChild(catHead);
+
+          const searchInput = rDoc.createElement("input");
+          searchInput.className = "lector-field-input";
+          searchInput.placeholder = "搜索模型";
+          searchInput.value = this.settingsModelSearch || "";
+
+          const listBox = rDoc.createElement("div");
+          listBox.className = "lector-model-catalog-list";
+
+          const renderCatalogRows = () => {
+            listBox.innerHTML = "";
+            const kw = (this.settingsModelSearch || "").trim().toLowerCase();
+            const filtered = kw
+              ? curProvider.fetchedModels.filter((m) => m.toLowerCase().includes(kw))
+              : curProvider.fetchedModels;
+
+            if (!filtered.length) {
+              const empty = rDoc.createElement("div");
+              empty.className = "lector-muted";
+              empty.style.cssText = "padding:10px;text-align:center;font-size:11.5px;";
+              empty.textContent = "无匹配模型";
+              listBox.appendChild(empty);
+              return;
+            }
+
+            const maxRender = Math.min(filtered.length, 120);
+            for (let i = 0; i < maxRender; i++) {
+              const mId = filtered[i];
+              const isChecked = curProvider.enabledModels.includes(mId);
+              const row = rDoc.createElement("button");
+              row.className = isChecked ? "lector-model-catalog-row checked" : "lector-model-catalog-row";
+
+              const box = rDoc.createElement("span");
+              box.className = isChecked ? "lector-check-box checked" : "lector-check-box";
+              if (isChecked) {
+                box.innerHTML = `<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5L6.5 11.5L12.5 4.5"/></svg>`;
+              }
+
+              const nameEl = rDoc.createElement("span");
+              nameEl.style.cssText = "flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+              nameEl.title = mId;
+              nameEl.textContent = mId;
+
+              row.append(box, nameEl);
+              row.onclick = () => {
+                if (curProvider.enabledModels.includes(mId)) {
+                  curProvider.enabledModels = curProvider.enabledModels.filter((x) => x !== mId);
+                } else {
+                  curProvider.enabledModels.push(mId);
+                }
+                saveBackendConfig(draft);
+                this.modelsLoaded = false;
+                this.loadAvailableModels();
+                this.renderAskPanelContent(false);
+              };
+              listBox.appendChild(row);
+            }
+
+            if (filtered.length > maxRender) {
+              const more = rDoc.createElement("div");
+              more.className = "lector-muted";
+              more.style.cssText = "padding:6px;text-align:center;font-size:11px;";
+              more.textContent = `仅展示前 ${maxRender} 项，请用关键词筛选`;
+              listBox.appendChild(more);
+            }
+          };
+
+          searchInput.oninput = () => {
+            this.settingsModelSearch = searchInput.value;
+            renderCatalogRows();
+          };
+
+          renderCatalogRows();
+          catGroup.append(searchInput, listBox);
+          apiBlock.appendChild(catGroup);
+        }
+      }
+
+      // Default translation model selector across all configured direct providers
+      const directCatalog = getDirectModelCatalog(draft);
+      if (directCatalog.length > 0) {
+        const transSelect = rDoc.createElement("select");
+        transSelect.className = "lector-select-input";
+        const curSpec = getActiveDirectTranslationSpec(draft);
+        const curKey = curSpec ? `direct::${curSpec.provider.id}::${curSpec.modelId}` : directCatalog[0].id;
+
+        const byProv = new Map();
+        for (const item of directCatalog) {
+          if (!byProv.has(item.providerName)) byProv.set(item.providerName, []);
+          byProv.get(item.providerName).push(item);
+        }
+        for (const [pName, items] of byProv.entries()) {
+          const grp = rDoc.createElement("optgroup");
+          grp.label = pName;
+          for (const it of items) {
+            const opt = rDoc.createElement("option");
+            opt.value = it.id;
+            opt.textContent = it.rawModelId;
+            if (it.id === curKey) opt.selected = true;
+            grp.appendChild(opt);
+          }
+          transSelect.appendChild(grp);
+        }
+        transSelect.onchange = () => {
+          const parsed = parseDirectModelKey(transSelect.value);
+          if (parsed) {
+            draft.translationTarget = parsed;
+            saveBackendConfig(draft);
+          }
+        };
+        apiBlock.appendChild(makeField("默认翻译模型（直连模式）", transSelect));
+      }
+
       view.appendChild(apiBlock);
     }
 
@@ -7205,65 +8068,232 @@ class LectorReaderController {
       }
     };
 
-    // Bottom bar inside composer: left model selector, right circular send button
+    // Bottom bar inside composer: decoupled Model Picker + Thinking Effort Picker on left, Send button on right
     const composerBar = rDoc.createElement("div");
     composerBar.className = "lector-ask-composer-bar";
 
-    const modelWrap = rDoc.createElement("div");
-    modelWrap.className = "lector-model-wrap";
+    const controlsWrap = rDoc.createElement("div");
+    controlsWrap.className = "lector-composer-controls";
 
-    const modelBtn = rDoc.createElement("button");
-    modelBtn.className = "lector-model-btn";
-    modelBtn.title = "切换问答模型";
-    modelBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 16 16" fill="none"><path d="M8 1.5l1.6 4.4L14 7.5l-4.4 1.6L8 13.5l-1.6-4.4L2 7.5l4.4-1.6L8 1.5z" fill="#3B82F6"/></svg><span class="lector-model-name"></span><svg width="11" height="11" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>`;
-    modelBtn.querySelector(".lector-model-name").textContent = this.getSelectedAskModelLabel();
+    const activeModelMeta = this.getSelectedAskModelMeta();
+    const supportedEfforts = Array.isArray(activeModelMeta?.efforts) ? activeModelMeta.efforts : [];
+    const activeEffort = this.getEffectiveAskEffort();
 
-    let modelMenuEl = null;
-    const closeModelMenu = () => {
-      if (modelMenuEl) {
-        modelMenuEl.remove();
-        modelMenuEl = null;
+    const makeIntensityBarsSvg = (level) => {
+      const a1 = level >= 1 ? "1" : "0.24";
+      const a2 = level >= 2 ? "1" : "0.24";
+      const a3 = level >= 3 ? "1" : "0.24";
+      const a4 = level >= 4 ? "1" : "0.24";
+      return `<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><rect x="2" y="10" width="2.2" height="4" rx="1" opacity="${a1}"/><rect x="5.6" y="7.5" width="2.2" height="6.5" rx="1" opacity="${a2}"/><rect x="9.2" y="5" width="2.2" height="9" rx="1" opacity="${a3}"/><rect x="12.8" y="2.5" width="2.2" height="11.5" rx="1" opacity="${a4}"/></svg>`;
+    };
+
+    const checkSvg = `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5L6.5 11.5L12.5 4.5"/></svg>`;
+    const chevronSvg = `<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>`;
+
+    let activePopover = null;
+    let activeTriggerBtn = null;
+    const closeAllPopovers = () => {
+      if (activePopover) {
+        activePopover.remove();
+        activePopover = null;
+      }
+      if (activeTriggerBtn) {
+        activeTriggerBtn.classList.remove("open");
+        activeTriggerBtn = null;
       }
     };
 
+    // 1. Model Picker Pill
+    const modelWrap = rDoc.createElement("div");
+    modelWrap.className = "lector-picker-wrap";
+
+    const modelBtn = rDoc.createElement("button");
+    modelBtn.className = "lector-picker-pill";
+    modelBtn.title = activeModelMeta ? `${activeModelMeta.providerName || ""} · ${activeModelMeta.name}` : "选择问答模型";
+    modelBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;"><path d="M8 1.5l1.55 4.35L14 7.5l-4.45 1.65L8 13.5l-1.55-4.35L2 7.5l4.45-1.65L8 1.5z" fill="#3B82F6"/></svg><span class="lector-picker-text"></span>${chevronSvg}`;
+    modelBtn.querySelector(".lector-picker-text").textContent = this.getSelectedAskModelLabel();
+
     modelBtn.onclick = (ev) => {
       ev.stopPropagation();
-      if (modelMenuEl) {
-        closeModelMenu();
-        return;
-      }
+      const wasSame = activeTriggerBtn === modelBtn;
+      closeAllPopovers();
+      if (wasSame) return;
+
       const menu = rDoc.createElement("div");
-      menu.className = "lector-model-menu";
-      for (const m of this.availableModels) {
-        const opt = rDoc.createElement("button");
-        opt.className = m.id === this.selectedAskModel ? "lector-model-opt selected" : "lector-model-opt";
-        const nameSpan = rDoc.createElement("span");
-        nameSpan.textContent = m.name;
-        const tagSpan = rDoc.createElement("span");
-        tagSpan.className = "lector-muted";
-        tagSpan.style.fontSize = "11px";
-        tagSpan.textContent = m.tag || "";
-        opt.append(nameSpan, tagSpan);
-        opt.onclick = (e) => {
-          e.stopPropagation();
-          this.saveAskModel(m.id);
-          modelBtn.querySelector(".lector-model-name").textContent = this.getSelectedAskModelLabel();
-          closeModelMenu();
-        };
-        menu.appendChild(opt);
+      menu.className = "lector-popover-menu";
+
+      if (!this.availableModels.length) {
+        const empty = rDoc.createElement("div");
+        empty.className = "lector-muted";
+        empty.style.cssText = "padding:10px 8px;font-size:12px;text-align:center;";
+        empty.textContent = "尚未启用任何模型";
+        menu.appendChild(empty);
+      } else {
+        const groups = [];
+        const groupMap = new Map();
+        for (const m of this.availableModels) {
+          const gName = m.providerName || "可用模型";
+          if (!groupMap.has(gName)) {
+            const arr = [];
+            groupMap.set(gName, arr);
+            groups.push({ name: gName, items: arr });
+          }
+          groupMap.get(gName).push(m);
+        }
+
+        for (const g of groups) {
+          const gTitle = rDoc.createElement("div");
+          gTitle.className = "lector-popover-group-title";
+          gTitle.textContent = g.name;
+          menu.appendChild(gTitle);
+
+          for (const m of g.items) {
+            const isSel = m.id === this.selectedAskModel;
+            const opt = rDoc.createElement("button");
+            opt.className = isSel ? "lector-popover-opt selected" : "lector-popover-opt";
+            opt.title = m.fullName || m.name;
+
+            const mainPart = rDoc.createElement("span");
+            mainPart.className = "lector-popover-opt-main";
+            const nameSpan = rDoc.createElement("span");
+            nameSpan.className = "lector-popover-opt-name";
+            nameSpan.textContent = m.name;
+            mainPart.appendChild(nameSpan);
+
+            if (m.tag) {
+              const tagSpan = rDoc.createElement("span");
+              tagSpan.className = "lector-popover-tag";
+              tagSpan.textContent = m.tag;
+              mainPart.appendChild(tagSpan);
+            }
+
+            opt.appendChild(mainPart);
+            if (isSel) {
+              const chk = rDoc.createElement("span");
+              chk.className = "lector-popover-check";
+              chk.innerHTML = checkSvg;
+              opt.appendChild(chk);
+            }
+
+            opt.onclick = (e) => {
+              e.stopPropagation();
+              this.saveAskModel(m.id);
+              closeAllPopovers();
+              this.renderAskPanelContent(false);
+            };
+            menu.appendChild(opt);
+          }
+        }
       }
+
+      const divLine = rDoc.createElement("div");
+      divLine.className = "lector-popover-divider";
+      const manageBtn = rDoc.createElement("button");
+      manageBtn.className = "lector-popover-footer-btn";
+      manageBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>管理服务商与模型</span>`;
+      manageBtn.onclick = (e) => {
+        e.stopPropagation();
+        closeAllPopovers();
+        this.saveSidebarMode("settings");
+        this.renderAskPanelContent(false);
+      };
+      menu.append(divLine, manageBtn);
+
       modelWrap.appendChild(menu);
-      modelMenuEl = menu;
+      modelBtn.classList.add("open");
+      activePopover = menu;
+      activeTriggerBtn = modelBtn;
 
       const onOutside = () => {
-        closeModelMenu();
+        closeAllPopovers();
         rDoc.removeEventListener("click", onOutside);
       };
       setTimeout(() => rDoc.addEventListener("click", onOutside), 0);
     };
 
     modelWrap.appendChild(modelBtn);
-    composerBar.append(modelWrap, sendBtn);
+    controlsWrap.appendChild(modelWrap);
+
+    // 2. Independent Thinking Effort Pill (only for models that support configurable effort)
+    if (supportedEfforts.length > 0) {
+      const effortWrap = rDoc.createElement("div");
+      effortWrap.className = "lector-picker-wrap";
+
+      const curMeta = THINKING_EFFORT_META[activeEffort] || THINKING_EFFORT_META.low;
+      const isStrong = activeEffort === "high" || activeEffort === "xhigh";
+
+      const effortBtn = rDoc.createElement("button");
+      effortBtn.className = isStrong ? "lector-picker-pill effort-strong" : "lector-picker-pill";
+      effortBtn.title = `思考强度：${curMeta.label}（${curMeta.desc}）`;
+      effortBtn.innerHTML = `${makeIntensityBarsSvg(curMeta.level)}<span>${curMeta.label}</span>${chevronSvg}`;
+
+      effortBtn.onclick = (ev) => {
+        ev.stopPropagation();
+        const wasSame = activeTriggerBtn === effortBtn;
+        closeAllPopovers();
+        if (wasSame) return;
+
+        const menu = rDoc.createElement("div");
+        menu.className = "lector-popover-menu effort-menu";
+
+        const eHead = rDoc.createElement("div");
+        eHead.className = "lector-popover-group-title";
+        eHead.textContent = "思考强度";
+        menu.appendChild(eHead);
+
+        for (const eid of supportedEfforts) {
+          const meta = THINKING_EFFORT_META[eid];
+          if (!meta) continue;
+          const isSel = eid === activeEffort;
+          const opt = rDoc.createElement("button");
+          opt.className = isSel ? "lector-popover-opt selected" : "lector-popover-opt";
+
+          const left = rDoc.createElement("span");
+          left.className = "lector-popover-opt-main";
+          left.innerHTML = `<span style="display:inline-flex;color:${isSel ? "#2563EB" : "inherit"};opacity:${isSel ? "1" : "0.7"};">${makeIntensityBarsSvg(meta.level)}</span><div><div style="font-size:12.5px;line-height:1.25;">${meta.label}</div><div class="lector-muted" style="font-size:10.5px;font-weight:400;line-height:1.3;">${meta.desc}</div></div>`;
+          opt.appendChild(left);
+
+          if (isSel) {
+            const chk = rDoc.createElement("span");
+            chk.className = "lector-popover-check";
+            chk.innerHTML = checkSvg;
+            opt.appendChild(chk);
+          }
+
+          opt.onclick = (e) => {
+            e.stopPropagation();
+            this.saveAskEffort(eid);
+            closeAllPopovers();
+            this.renderAskPanelContent(false);
+          };
+          menu.appendChild(opt);
+        }
+
+        effortWrap.appendChild(menu);
+        try {
+          const btnRect = effortBtn.getBoundingClientRect();
+          const compRect = composer.getBoundingClientRect();
+          if (btnRect.left + 212 > compRect.right) {
+            menu.style.left = "auto";
+            menu.style.right = "0px";
+          }
+        } catch (_) {}
+        effortBtn.classList.add("open");
+        activePopover = menu;
+        activeTriggerBtn = effortBtn;
+
+        const onOutside = () => {
+          closeAllPopovers();
+          rDoc.removeEventListener("click", onOutside);
+        };
+        setTimeout(() => rDoc.addEventListener("click", onOutside), 0);
+      };
+
+      effortWrap.appendChild(effortBtn);
+      controlsWrap.appendChild(effortWrap);
+    }
+
+    composerBar.append(controlsWrap, sendBtn);
     composer.append(input, composerBar);
     footer.appendChild(composer);
     main.append(header, ctxBox, msgList, footer);
@@ -7834,6 +8864,7 @@ class LectorReaderController {
         translation: this.getJoinedCurrentTranslation(),
         surroundingParagraph: this.activeParagraph || "",
         model: this.selectedAskModel || "",
+        effort: this.getEffectiveAskEffort(),
         question,
         history: priorPairs
       });

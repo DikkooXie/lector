@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Lector 论文沉浸伴读",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "在 Zotero PDF 原排版内进行 6 色句法意群对照、分屏句级问答、5 类语义注释模板管理与术语表提取，支持单插件直连 API（跨平台）与本地 Lector.app 双模式。",
   "author": "DikkooXie",
   "applications": {

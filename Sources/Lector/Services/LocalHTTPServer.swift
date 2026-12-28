@@ -156,7 +156,7 @@ final class LocalHTTPServer {
             let settings = AppSettings.shared
             return ok([
                 "ok": true,
-                "version": "0.3.0",
+                "version": "0.3.2",
                 "provider": settings.provider.shortName,
                 "model": settings.provider == .antigravityCLI ? settings.agyModel : settings.deepSeekModel
             ])
@@ -534,7 +534,13 @@ final class LocalHTTPServer {
         )
 
         do {
-            let rawOutput = try await collectFullCompletion(system: prompt.system, user: prompt.user, modelOverride: modelOverride)
+            let effortOverride = (body["effort"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let rawOutput = try await collectFullCompletion(
+                system: prompt.system,
+                user: prompt.user,
+                modelOverride: modelOverride,
+                effortOverride: effortOverride
+            )
             let parsed = PromptTemplates.parseOnDemandAnswer(from: rawOutput, fallbackSentence: sentence)
 
             var responsePayload: [String: Any] = [
@@ -782,37 +788,47 @@ final class LocalHTTPServer {
 
     private func handleGetModels() -> HTTPResponse {
         let settings = AppSettings.shared
-        var models: [[String: Any]] = AppSettings.recommendedAgyModels.map { m in
-            let parts = m.label.components(separatedBy: " · ")
-            return [
-                "id": m.id,
-                "name": parts.first ?? m.label,
-                "tag": parts.count > 1 ? parts[1] : "",
-                "provider": "agy"
+        var models: [[String: Any]] = AppSettings.agyModelFamilies.map { f in
+            [
+                "id": f.id,
+                "name": f.name,
+                "tag": f.tag,
+                "provider": "agy",
+                "providerName": "Antigravity CLI",
+                "efforts": f.efforts,
+                "defaultEffort": f.defaultEffort,
+                "effortMode": "suffix"
             ]
         }
         let hasDeepSeekKey = !settings.deepSeekAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         if hasDeepSeekKey {
             for m in AppSettings.recommendedDeepSeekModels {
                 let shortName = m.id == "deepseek-reasoner" ? "DeepSeek R1" : "DeepSeek V3"
-                let tag = m.id == "deepseek-reasoner" ? "深度" : "API"
+                let tag = m.id == "deepseek-reasoner" ? "推理" : "快速"
                 models.append([
                     "id": m.id,
                     "name": shortName,
                     "tag": tag,
-                    "provider": "deepseek"
+                    "provider": "deepseek",
+                    "providerName": "Lector.app API",
+                    "efforts": [String](),
+                    "defaultEffort": "off",
+                    "effortMode": "none"
                 ])
             }
         }
-        let defaultModel = settings.provider == .antigravityCLI ? settings.agyModel : settings.deepSeekModel
+        let splitDefault = AppSettings.splitAgyModelID(settings.agyModel)
+        let defaultModel = settings.provider == .antigravityCLI ? splitDefault.family : settings.deepSeekModel
+        let defaultEffort = settings.provider == .antigravityCLI ? splitDefault.effort : "off"
         return ok([
             "defaultModel": defaultModel,
+            "defaultEffort": defaultEffort,
             "models": models
         ])
     }
 
-    private func collectFullCompletion(system: String, user: String, modelOverride: String? = nil) async throws -> String {
-        let provider = LLMProviderFactory.make(settings: AppSettings.shared, modelOverride: modelOverride)
+    private func collectFullCompletion(system: String, user: String, modelOverride: String? = nil, effortOverride: String? = nil) async throws -> String {
+        let provider = LLMProviderFactory.make(settings: AppSettings.shared, modelOverride: modelOverride, effortOverride: effortOverride)
         var result = ""
         for try await event in provider.stream(system: system, user: user) {
             result += event.textDelta
