@@ -1,0 +1,18 @@
+{
+  "addons": {
+    "lector@dikkoo.local": {
+      "updates": [
+        {
+          "version": "0.3.0",
+          "update_link": "https://github.com/DikkooXie/lector/releases/download/v0.3.0/lector-zotero.xpi",
+          "applications": {
+            "zotero": {
+              "strict_min_version": "7.0",
+              "strict_max_version": "10.*"
+            }
+          }
+        }
+      ]
+    }
+  }
+}
