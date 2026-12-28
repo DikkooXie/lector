@@ -5,6 +5,7 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 VERSION="$(node -e 'console.log(require(process.argv[1]).version)' "${ROOT_DIR}/zotero-plugin/manifest.json")"
 TAG="v${VERSION}"
 DIST_DIR="${ROOT_DIR}/dist"
+RELEASE_BASE_URL="${UPDATE_RELEASE_BASE_URL:-https://github.com/DikkooXie/lector/releases/download/${TAG}}"
 
 echo "==> Building Lector release ${TAG}..."
 
@@ -20,7 +21,9 @@ MAC_ZIP="${DIST_DIR}/Lector-macOS-arm64.zip"
 rm -f "${MAC_ZIP}"
 ditto -c -k --sequesterRsrc --keepParent "${DIST_DIR}/Lector.app" "${MAC_ZIP}"
 
-echo "==> 4/4 Updating update.json & generating SHA-256 checksums..."
+echo "==> 4/4 Updating update.json (with sha256) & generating checksums..."
+XPI_SHA256="$(shasum -a 256 "${DIST_DIR}/lector-zotero.xpi" | awk '{print $1}')"
+
 cat > "${ROOT_DIR}/update.json" << EOF
 {
   "addons": {
@@ -28,7 +31,8 @@ cat > "${ROOT_DIR}/update.json" << EOF
       "updates": [
         {
           "version": "${VERSION}",
-          "update_link": "https://github.com/DikkooXie/lector/releases/download/${TAG}/lector-zotero.xpi",
+          "update_link": "${RELEASE_BASE_URL}/lector-zotero.xpi",
+          "update_hash": "sha256:${XPI_SHA256}",
           "applications": {
             "zotero": {
               "strict_min_version": "7.0",

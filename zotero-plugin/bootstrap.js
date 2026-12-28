@@ -1,14 +1,17 @@
 /* global Zotero, Services, Components */
 
 const PLUGIN_ID = "lector@dikkoo.local";
-const PLUGIN_VERSION = "0.3.0";
+const PLUGIN_VERSION = "0.3.1";
 const DAEMON_BASE = "http://127.0.0.1:18765";
+const UPDATE_MANIFEST_URL = "https://raw.githubusercontent.com/DikkooXie/lector/main/update.json";
+const RELEASES_PAGE_URL = "https://github.com/DikkooXie/lector/releases/latest";
 const DISPLAY_MODE_PREF_KEY = "extensions.lector.displayMode";
 const ASK_WIDTH_PREF_KEY = "extensions.lector.askSidebarWidth";
 const ASK_MODEL_PREF_KEY = "extensions.lector.askModel";
 const SIDEBAR_MODE_PREF_KEY = "extensions.lector.sidebarMode";
 const ANNOTATION_STYLE_PREF_KEY = "extensions.lector.annotationStyleConfig";
 const BACKEND_CONFIG_PREF_KEY = "extensions.lector.backendConfig";
+const LAST_UPDATE_CHECK_PREF_KEY = "extensions.lector.lastUpdateCheckAt";
 
 const DIRECT_API_PRESETS = {
   deepseek: {
@@ -230,6 +233,102 @@ function saveBackendConfig(cfg) {
 function getPrivilegedFetch() {
   const win = Services.wm.getMostRecentWindow("navigator:browser");
   return win?.fetch ? win.fetch.bind(win) : fetch;
+}
+
+function getZoteroAddonManager() {
+  if (typeof AddonManager !== "undefined") return AddonManager;
+  try {
+    return ChromeUtils.importESModule("resource://gre/modules/AddonManager.sys.mjs").AddonManager;
+  } catch (_) {}
+  try {
+    return ChromeUtils.import("resource://gre/modules/AddonManager.jsm").AddonManager;
+  } catch (_) {}
+  return null;
+}
+
+function compareSemver(a, b) {
+  const pa = String(a || "0").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+  const pb = String(b || "0").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
+  const len = Math.max(pa.length, pb.length);
+  for (let i = 0; i < len; i++) {
+    const va = pa[i] || 0;
+    const vb = pb[i] || 0;
+    if (va > vb) return 1;
+    if (va < vb) return -1;
+  }
+  return 0;
+}
+
+async function fetchLatestUpdateInfo() {
+  const fetchFn = getPrivilegedFetch();
+  const url = `${UPDATE_MANIFEST_URL}?t=${Date.now()}`;
+  const resp = await fetchFn(url, { method: "GET", cache: "no-store" });
+  if (!resp.ok) {
+    throw new Error(`检查更新失败 (HTTP ${resp.status})`);
+  }
+  const data = await resp.json();
+  const updates = data?.addons?.[PLUGIN_ID]?.updates;
+  if (!Array.isArray(updates) || !updates.length) {
+    return { hasUpdate: false, latestVersion: PLUGIN_VERSION, updateLink: "", updateHash: "" };
+  }
+  let latest = updates[0];
+  for (let i = 1; i < updates.length; i++) {
+    if (compareSemver(updates[i]?.version, latest?.version) > 0) {
+      latest = updates[i];
+    }
+  }
+  const latestVersion = String(latest?.version || PLUGIN_VERSION);
+  const hasUpdate = compareSemver(latestVersion, PLUGIN_VERSION) > 0 && !!latest?.update_link;
+  return {
+    hasUpdate,
+    latestVersion,
+    updateLink: String(latest?.update_link || ""),
+    updateHash: String(latest?.update_hash || "")
+  };
+}
+
+async function installPluginUpdateInPlace(updateInfo) {
+  if (!updateInfo?.updateLink) {
+    throw new Error("缺少更新包下载地址");
+  }
+  const AM = getZoteroAddonManager();
+  if (!AM || typeof AM.getInstallForURL !== "function") {
+    throw new Error("当前 Zotero 版本不支持内置热更新，请手动下载安装包");
+  }
+  const opts = {};
+  if (updateInfo.updateHash && /^sha(256|512):/i.test(updateInfo.updateHash)) {
+    opts.hash = updateInfo.updateHash;
+  }
+  const install = await AM.getInstallForURL(updateInfo.updateLink, opts);
+  if (!install) {
+    throw new Error("无法创建插件安装任务");
+  }
+  await new Promise((resolve, reject) => {
+    const listener = {
+      onInstallEnded() {
+        try { install.removeListener(listener); } catch (_) {}
+        resolve();
+      },
+      onInstallFailed() {
+        try { install.removeListener(listener); } catch (_) {}
+        reject(new Error("安装失败，请稍后重试或前往发布页手动安装"));
+      },
+      onDownloadFailed() {
+        try { install.removeListener(listener); } catch (_) {}
+        reject(new Error("下载失败，请检查网络连接"));
+      },
+      onDownloadCancelled() {
+        try { install.removeListener(listener); } catch (_) {}
+        reject(new Error("更新已取消"));
+      },
+      onInstallCancelled() {
+        try { install.removeListener(listener); } catch (_) {}
+        reject(new Error("更新已取消"));
+      }
+    };
+    install.addListener(listener);
+    install.install();
+  });
 }
 
 const _daemonProbeCache = { checkedAt: 0, available: false, url: "" };
@@ -1550,6 +1649,10 @@ class LectorReaderController {
     this.glossaryEditing = false;
     this.glossaryLoading = false;
     this.glossaryStatusMsg = "";
+    this.updateInfo = null; // { hasUpdate, latestVersion, updateLink, updateHash }
+    this.updateChecking = false;
+    this.updateInstalling = false;
+    this.updateStatusMsg = "";
     this.qaLoadedForPath = null;
     this.askLoadingSentence = null;
     this.askInputDraft = "";
@@ -2359,6 +2462,7 @@ class LectorReaderController {
     this.attachPDFInteractions();
     this.attachZoomWatcher();
     this.attachGlobalShortcut();
+    this.maybeCheckForUpdatesSilently();
 
     if (this.pdfPath) {
       await this.loadPaperSentenceFixes();
@@ -2970,6 +3074,7 @@ class LectorReaderController {
         user-select: none;
       }
       .lector-nav-btn {
+        position: relative;
         width: 42px;
         min-height: 44px;
         padding: 6px 2px 5px;
@@ -2984,6 +3089,15 @@ class LectorReaderController {
         gap: 3px;
         cursor: pointer;
         transition: background 0.14s ease, color 0.14s ease;
+      }
+      .lector-nav-dot {
+        position: absolute;
+        top: 6px;
+        right: 7px;
+        width: 6px;
+        height: 6px;
+        border-radius: 999px;
+        background: #2563EB;
       }
       .lector-nav-btn:hover {
         background: rgba(15, 23, 42, 0.06);
@@ -5955,8 +6069,15 @@ class LectorReaderController {
 
     const settingsBtn = rDoc.createElement("button");
     settingsBtn.className = this.sidebarMode === "settings" ? "lector-nav-btn active" : "lector-nav-btn";
-    settingsBtn.title = "模型与连接设置";
-    settingsBtn.innerHTML = `<svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="10" cy="10" r="2.8"/><path d="M10 2.5v2.1M10 15.4v2.1M2.5 10h2.1M15.4 10h2.1M4.7 4.7l1.5 1.5M13.8 13.8l1.5 1.5M15.3 4.7l-1.5 1.5M6.2 13.8l-1.5 1.5"/></svg><span class="lector-nav-label">设置</span>`;
+    settingsBtn.title = this.updateInfo?.hasUpdate
+      ? `设置（发现新版本 v${this.updateInfo.latestVersion}）`
+      : "模型、连接与更新设置";
+    settingsBtn.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="lector-nav-label">设置</span>`;
+    if (this.updateInfo?.hasUpdate) {
+      const dot = rDoc.createElement("span");
+      dot.className = "lector-nav-dot";
+      settingsBtn.appendChild(dot);
+    }
     settingsBtn.onclick = () => {
       if (this.sidebarMode === "settings") return;
       this.saveSidebarMode("settings");
@@ -5966,6 +6087,62 @@ class LectorReaderController {
     rail.appendChild(settingsBtn);
 
     return rail;
+  }
+
+  maybeCheckForUpdatesSilently() {
+    try {
+      const last = Number(Zotero.Prefs.get(LAST_UPDATE_CHECK_PREF_KEY, true)) || 0;
+      if (Date.now() - last < 6 * 3600 * 1000) return;
+      Zotero.Prefs.set(LAST_UPDATE_CHECK_PREF_KEY, String(Date.now()), true);
+    } catch (_) {}
+    fetchLatestUpdateInfo()
+      .then((info) => {
+        this.updateInfo = info;
+        if (info.hasUpdate && this.askPanelEl) {
+          this.renderAskPanelContent(false);
+        }
+      })
+      .catch(() => {});
+  }
+
+  async checkPluginUpdatesManually() {
+    if (this.updateChecking || this.updateInstalling) return;
+    this.updateChecking = true;
+    this.updateStatusMsg = "";
+    if (this.askPanelEl && this.sidebarMode === "settings") this.renderAskPanelContent(false);
+    try {
+      const info = await fetchLatestUpdateInfo();
+      this.updateInfo = info;
+      try {
+        Zotero.Prefs.set(LAST_UPDATE_CHECK_PREF_KEY, String(Date.now()), true);
+      } catch (_) {}
+      this.updateStatusMsg = info.hasUpdate
+        ? `发现新版本 v${info.latestVersion}`
+        : `当前 v${PLUGIN_VERSION} 已是最新版本`;
+    } catch (err) {
+      this.updateStatusMsg = err.message || "检查更新失败，请检查网络";
+    } finally {
+      this.updateChecking = false;
+      if (this.askPanelEl && this.sidebarMode === "settings") this.renderAskPanelContent(false);
+    }
+  }
+
+  async triggerOneClickPluginUpgrade() {
+    if (!this.updateInfo?.hasUpdate || this.updateInstalling) return;
+    this.updateInstalling = true;
+    this.updateStatusMsg = `正在下载并安装 v${this.updateInfo.latestVersion}`;
+    if (this.askPanelEl && this.sidebarMode === "settings") this.renderAskPanelContent(false);
+    try {
+      const targetVer = this.updateInfo.latestVersion;
+      await installPluginUpdateInPlace(this.updateInfo);
+      this.updateInfo = { hasUpdate: false, latestVersion: targetVer, updateLink: "", updateHash: "" };
+      this.updateStatusMsg = `已更新至 v${targetVer}，重新开启伴读即生效`;
+    } catch (err) {
+      this.updateStatusMsg = `更新失败：${err.message || "未知错误"}`;
+    } finally {
+      this.updateInstalling = false;
+      if (this.askPanelEl && this.sidebarMode === "settings") this.renderAskPanelContent(false);
+    }
   }
 
   buildSettingsSidebarView(rDoc, header) {
@@ -6224,11 +6401,69 @@ class LectorReaderController {
       view.appendChild(daemonBlock);
     }
 
-    const verFoot = rDoc.createElement("div");
-    verFoot.className = "lector-muted";
-    verFoot.style.cssText = "font-size:11px;text-align:center;padding-top:2px;";
-    verFoot.textContent = `Lector v${PLUGIN_VERSION}`;
-    view.appendChild(verFoot);
+    // 4. Version & Active Update Block
+    const updateBlock = rDoc.createElement("div");
+    updateBlock.className = "lector-style-block";
+
+    const uHead = rDoc.createElement("div");
+    uHead.className = "lector-style-heading";
+    uHead.innerHTML = `<span>版本与更新</span><span class="lector-muted" style="font-weight:400;font-size:11.5px;">v${PLUGIN_VERSION}</span>`;
+    updateBlock.appendChild(uHead);
+
+    if (this.updateChecking || this.updateInstalling) {
+      const busyRow = rDoc.createElement("div");
+      busyRow.className = "lector-loading-row";
+      const d = rDoc.createElement("span");
+      d.className = "lector-loading-dot";
+      const txt = rDoc.createElement("span");
+      txt.className = "lector-shimmer-text";
+      txt.textContent = this.updateInstalling
+        ? `正在升级至 v${this.updateInfo?.latestVersion || ""}`
+        : "正在检查更新";
+      busyRow.append(d, txt);
+      updateBlock.appendChild(busyRow);
+    } else {
+      const uActions = rDoc.createElement("div");
+      uActions.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;align-items:center;";
+
+      if (this.updateInfo?.hasUpdate) {
+        const upgradeBtn = rDoc.createElement("button");
+        upgradeBtn.className = "lector-btn lector-btn-primary";
+        upgradeBtn.style.cssText = "padding:5px 12px;font-size:12px;";
+        upgradeBtn.textContent = `一键更新至 v${this.updateInfo.latestVersion}`;
+        upgradeBtn.onclick = () => this.triggerOneClickPluginUpgrade();
+        uActions.appendChild(upgradeBtn);
+      }
+
+      const checkBtn = rDoc.createElement("button");
+      checkBtn.className = "lector-btn";
+      checkBtn.style.cssText = "padding:5px 10px;font-size:12px;";
+      checkBtn.textContent = "检查更新";
+      checkBtn.onclick = () => this.checkPluginUpdatesManually();
+      uActions.appendChild(checkBtn);
+
+      const relBtn = rDoc.createElement("button");
+      relBtn.className = "lector-btn";
+      relBtn.style.cssText = "padding:5px 10px;font-size:12px;";
+      relBtn.textContent = "发布页";
+      relBtn.onclick = () => {
+        try { Zotero.launchURL(RELEASES_PAGE_URL); } catch (_) {}
+      };
+      uActions.appendChild(relBtn);
+
+      updateBlock.appendChild(uActions);
+    }
+
+    if (this.updateStatusMsg && !this.updateChecking && !this.updateInstalling) {
+      const uStatus = rDoc.createElement("div");
+      const isErr = this.updateStatusMsg.includes("失败");
+      const isGood = this.updateStatusMsg.includes("发现") || this.updateStatusMsg.includes("已更新") || this.updateStatusMsg.includes("最新");
+      uStatus.style.cssText = `font-size:12px;line-height:1.45;color:${isErr ? "#DC2626" : isGood ? "#059669" : "inherit"};`;
+      uStatus.textContent = this.updateStatusMsg;
+      updateBlock.appendChild(uStatus);
+    }
+
+    view.appendChild(updateBlock);
 
     return view;
   }

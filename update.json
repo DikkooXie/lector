@@ -3,8 +3,9 @@
     "lector@dikkoo.local": {
       "updates": [
         {
-          "version": "0.3.0",
-          "update_link": "https://github.com/DikkooXie/lector/releases/download/v0.3.0/lector-zotero.xpi",
+          "version": "0.3.1",
+          "update_link": "https://github.com/DikkooXie/lector/releases/download/v0.3.1/lector-zotero.xpi",
+          "update_hash": "sha256:b9f2ba48d42cf92b40d65b7f5acee98095dcaae8f2ae28b2279ecc58977adeed",
           "applications": {
             "zotero": {
               "strict_min_version": "7.0",
