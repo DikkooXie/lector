@@ -1,37 +1,43 @@
 # Lector — Zotero 沉浸式论文伴读插件
 
-Lector 是一款面向英文学术论文精读的 Zotero 7–10 原生插件。它完整保留 Zotero 原生 PDF 排版、字号、加粗与公式，在原文中直接进行 **6 色中英意群语序对照**，并内置原生风格右侧分屏工作台，整合 **句级问答、5 类语义注释管理与样式模板、论文术语表**，助你流畅读懂长难句而不被打断心流。
+Lector 是一款**纯单文件、全平台通用**的 Zotero 7–10 论文精读插件（macOS / Windows / Linux 只需安装一个 `lector-zotero.xpi`，无需任何伴随客户端或后台服务）。
 
-支持两种运行方式，**默认自动切换**：
-- **单插件直连 API 模式（推荐大多数用户，macOS / Windows / Linux 全平台通吃）**：只需安装一个 `lector-zotero.xpi` 文件，在侧边栏「设置」填入 DeepSeek / OpenAI / OpenRouter / 硅基流动或任意 OpenAI 兼容 API Key 即可开箱使用，数据自动缓存至本地 Zotero 数据目录。
-- **macOS 本地伴随服务模式（可选，`Lector.app`）**：适合希望在 macOS 上通过本机 `agy` CLI（Antigravity / Google One 额度）或本地 SQLite 增强运行的进阶用户。
+它完整保留 Zotero 原生 PDF 排版、字号、加粗与数学公式，在原文中直接进行 **6 色中英意群语序对照**，并内置原生风格右侧分屏工作台，整合 **句级问答、5 类语义注释管理与模板、论文术语表、平权模型来源与场景调度**。
 
 ---
 
 ## 核心功能
 
 ### 1. 原文内 6 色中英意群语序对照
-- 直接在 Zotero PDF 文本层叠加 6 色下划线与底纹，紧邻原文（**句旁模式**）或页面底部（**字幕模式**）以 100% 自然中文语序展示同色片段，悬停任一中文片段即可反向高亮对应英文意群。
-- 自动过滤页眉页脚、图表文字与独立公式块，行内数学变量自动以论文数学衬线字体渲染。
-- 支持点击任意句子切换、键盘步进与上次阅读进度自动续读；若偶遇 PDF 分块异常，可在译文框悬浮工具栏点击「修句」拖选即时修补。
+- 在 Zotero PDF 文本层直接叠加 6 色下划线与底纹，紧邻原文（**句旁模式**）或页面底部（**字幕模式**）以自然中文语序展示同色片段，悬停任一中文片段即反向高亮对应英文意群。
+- 自动过滤页眉页脚、图表文字与独立公式块，行内数学变量自动以论文数学衬线字体渲染；支持点击选句、键盘步进、进度自动续读与「修句」即时修补。
 
-### 2. 右侧真分屏伴读工作台（左侧竖向导航）
-采用不遮挡 PDF 正文的原生风格右侧分屏设计（支持拖拽调宽），左侧竖向导航一键切换四大视图：
-- **询问**：围绕当前句与上下文精准答疑（支持随时切换模型、保存全文历史记录），同时自动提炼面向日后回看的精简「注释建议」，可编辑内容与标签，一键写入或原地变更 Zotero 原生注释。
-- **注释**：建立 **5 类固定语义模型**（`词义表达`、`句式逻辑`、`核心方法`、`关键要点`、`局限疑点`），内置 3 套视觉模板（`默认分层`、`经典全高亮`、`静谧全下划线`）与 Zotero 官方 8 色自定义。支持在「本篇注释」按类别筛选、点击直达 PDF 原文、就地改类，以及通过「重新采纳」一键用 AI 识别并纳管你之前手动添加的旧注释。
-- **术语**：自动根据论文标题与开头提炼研究领域与专有术语对照表，翻译与问答全程自动遵循术语表，支持随时编辑保存与重新提取。
-- **设置**：支持在 `自动 / 直连 API / 本地服务` 间切换，内置 DeepSeek、OpenAI、OpenRouter、硅基流动等常用接口一键预设与连通性测试。
+### 2. 右侧真分屏伴读工作台
+采用不遮挡 PDF 正文的原生风格右侧分屏（支持拖拽调宽），左侧竖向导航整合四大视图：
+- **询问**：围绕当前句与上下文精准答疑（底部「模型」与「思考强度」独立双选择器，支持随时切换不同来源的模型），自动提炼精简「注释建议」并支持一键写入或原地变更 Zotero 原生注释。
+- **注释**：建立 **5 类固定语义模型**（`词义表达`、`句式逻辑`、`核心方法`、`关键要点`、`局限疑点`），内置 3 套视觉模板（`默认分层`、`经典全高亮`、`静谧全下划线`）与 Zotero 官方 8 色自定义；支持按类别筛选、点击直达原文、就地改类，以及通过「重新采纳」自动识别纳管你之前手动添加的旧注释。
+- **术语**：自动根据论文标题与开头提炼研究领域与专有术语表，翻译与问答全程遵循，支持随时编辑保存与重新提取。
+- **设置**：
+  - **场景模型与请求策略**：按「逐句翻译与术语」「注释归类」自由指定模型，并可按需切换翻译请求策略——**整页批量（多量少次，1 次翻至多 12 句，推荐本机 CLI 套餐）**、**轻量预加载（提前 3 句，适合 API）** 或 **按需单句（零后台请求）**。
+  - **平权模型来源**：所有可用资源平等导入，无主次绑定：
+    - **OpenAI 兼容 API（推荐大多数用户，零条款风险）**：内置 DeepSeek、OpenAI、OpenRouter、硅基流动，支持自定义添加任意兼容服务商，并支持一键 `GET /models` 拉取模型列表与关键词搜索勾选。
+    - **本机官方 CLI（进阶可选）**：通过 Zotero 原生 `Subprocess` 直接调用本机未修改的 **Antigravity CLI（`agy`）** 或 **Codex CLI（`codex`）**（不提取 OAuth Token、不做通用代理转发）。
+  - **版本与更新**：内置每 6 小时静默版本检测与一键原地热升级（带 `sha256` 校验）。
 
 ---
 
 ## 快速上手（30 秒安装，全平台通用）
 
-> 适用于 **Zotero 7 / 8 / 9 / 10**（macOS、Windows、Linux 均可，**无需安装 `Lector.app`**）。
+> 适用于 **Zotero 7 / 8 / 9 / 10**（macOS / Windows / Linux 全平台通吃）。
 
 1. 前往 [Releases](https://github.com/DikkooXie/lector/releases/latest) 下载 **`lector-zotero.xpi`**。
-2. 打开 Zotero → 顶部菜单 **工具 → 插件（Tools → Plugins）** → 点击右上角齿轮图标 → **Install Add-on From File…** → 选择刚下载的 `lector-zotero.xpi`。
-3. 在 Zotero 中打开任意英文论文 PDF，点击阅读器右上角的 **`Lector`** 按钮（或按快捷键 `⌥L` / `Alt+L`）开启伴读。
-4. 点击底部控制条的 **`侧边栏`** → 点击侧边栏左下角的 **`设置`** → 选择服务商预设（例如 **DeepSeek**），粘贴你的 API Key，点击 **「保存配置」** 即可开始阅读。
+2. 打开 Zotero → 顶部菜单 **工具 → 插件（Tools → Plugins）** → 点击右上角齿轮 → **Install Add-on From File…** → 选择 `lector-zotero.xpi`。
+3. 打开任意英文论文 PDF，点击阅读器右上角的 **`Lector`** 按钮（或按 `⌥L` / `Alt+L`）开启伴读。
+4. 点击底栏 **`侧边栏`** → 左下角齿轮 **`设置`**：
+   - **使用 API（推荐）**：在「模型来源」中选择 DeepSeek / OpenAI / OpenRouter / 硅基流动（或 `+ 添加`），粘贴 API Key，点 **「获取模型」** 勾选需要的模型即可；
+   - **使用本机 CLI**：若本机已安装并登录 `agy` 或 `codex`，在「模型来源」中勾选启用并点击 **「检测环境 / 测试调用」** 即可（翻译场景默认自动采用「整页批量」多量少次策略）。
+
+> 所有翻译缓存、阅读进度、术语表、问答历史与注释索引均自动保存在你的本地 Zotero 数据目录（`lector-data/`）中，重装插件或重启 Zotero 不会丢失。
 
 ---
 
@@ -46,20 +52,6 @@ Lector 是一款面向英文学术论文精读的 Zotero 7–10 原生插件。�
 
 ---
 
-## 可选：macOS 本地服务模式（`Lector.app`）
-
-如果你在 macOS 上使用本机 `agy` CLI 额度（或偏好使用本地 SQLite 存储），可额外下载 Releases 中的 `Lector-macOS-arm64.zip`：
-
-1. 解压后将 `Lector.app` 拖入 `/Applications`。
-2. 因应用采用开源自签名（未购买 Apple 开发者证书），首次启动前在终端执行一次解除隔离属性：
-   ```bash
-   xattr -dr com.apple.quarantine /Applications/Lector.app
-   ```
-3. 启动 `Lector.app`（常驻顶部菜单栏，本地监听 `127.0.0.1:18765`），在菜单栏「打开设置…」配置 `agy CLI` 或 API。
-4. Zotero 插件在默认的「自动」模式下会自动检测到 `Lector.app` 并无缝接管，无需额外配置。
-
----
-
 ## 从源码构建（开发者）
 
 ```bash
@@ -69,10 +61,7 @@ Lector 是一款面向英文学术论文精读的 Zotero 7–10 原生插件。�
 # 打包并自动覆盖安装到本机 Zotero（macOS）
 ./scripts/build_zotero_xpi.sh
 
-# 编译 macOS 本地伴随服务（需 macOS 14+ 与 Command Line Tools）
-./scripts/build_app.sh release
-
-# 一键打包完整 Release 产物（.xpi + macOS .zip + update.json + checksums.txt）
+# 一键打包发布产物（.xpi + 带 sha256 的 update.json + checksums.txt）
 ./scripts/build_release.sh
 ```
 
@@ -80,18 +69,16 @@ Lector 是一款面向英文学术论文精读的 Zotero 7–10 原生插件。�
 
 ```text
 lector/
-├── zotero-plugin/          # Zotero 7–10 跨平台插件源码（含直连 API 引擎与分屏工作台）
+├── zotero-plugin/            # Zotero 7–10 纯跨平台插件源码
 │   ├── manifest.json
 │   └── bootstrap.js
-├── Sources/Lector/         # 可选 macOS 纯原生 Swift 本地伴随服务（agy CLI / PDFKit / SQLite）
 ├── scripts/
-│   ├── build_zotero_xpi.sh # 插件打包与本机自动覆盖重载脚本
-│   ├── build_app.sh        # Swift 原生应用编译脚本
-│   ├── build_release.sh    # 一键发布打包脚本
+│   ├── build_zotero_xpi.sh   # 插件打包与本机自动覆盖重载脚本
+│   ├── build_release.sh      # 一键发布打包脚本
 │   └── eval_segmentation.mjs # 分块诊断样本离线回归评测脚本
-├── UI-GUIDELINES.md        # 界面精简设计规范
-├── update.json             # Zotero 插件自动更新清单
-└── LICENSE                 # MIT License
+├── UI-GUIDELINES.md          # 界面精简设计规范
+├── update.json               # Zotero 插件自动更新清单
+└── LICENSE                   # MIT License
 ```
 
 ## License

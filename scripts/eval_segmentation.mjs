@@ -17,7 +17,9 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const BOOTSTRAP_PATH = path.resolve(__dirname, "../zotero-plugin/bootstrap.js");
-const DEFAULT_JSONL = path.join(os.homedir(), "Library/Application Support/Lector/segmentation-feedback.jsonl");
+const ZOTERO_JSONL = path.join(os.homedir(), "Zotero/lector-data/segmentation-feedback.jsonl");
+const LEGACY_JSONL = path.join(os.homedir(), "Library/Application Support/Lector/segmentation-feedback.jsonl");
+const DEFAULT_JSONL = fs.existsSync(ZOTERO_JSONL) ? ZOTERO_JSONL : LEGACY_JSONL;
 
 function loadBootstrapHelpers() {
   const code = fs.readFileSync(BOOTSTRAP_PATH, "utf8");

@@ -1,8 +1,7 @@
 /* global Zotero, Services, Components */
 
 const PLUGIN_ID = "lector@dikkoo.local";
-const PLUGIN_VERSION = "0.3.2";
-const DAEMON_BASE = "http://127.0.0.1:18765";
+const PLUGIN_VERSION = "0.4.0";
 const UPDATE_MANIFEST_URL = "https://raw.githubusercontent.com/DikkooXie/lector/main/update.json";
 const RELEASES_PAGE_URL = "https://github.com/DikkooXie/lector/releases/latest";
 const DISPLAY_MODE_PREF_KEY = "extensions.lector.displayMode";
@@ -20,6 +19,50 @@ const THINKING_EFFORT_META = {
   medium: { id: "medium", label: "中", desc: "速度与深度均衡", level: 2 },
   high: { id: "high", label: "高", desc: "深度推理分析", level: 3 },
   xhigh: { id: "xhigh", label: "极高", desc: "旗舰级深度思考", level: 4 }
+};
+
+const TRANSLATION_STRATEGIES = [
+  { id: "auto", label: "自动", desc: "本机 CLI 默认整页多量少次，官方 API 默认提前 3 句预加载" },
+  { id: "page_batch", label: "整页批量", desc: "1 次请求批量翻译至多 12 句（多量少次，请求次数最少，推荐 CLI 套餐）" },
+  { id: "prefetch", label: "轻量预加载", desc: "立即翻译当前句，后台预加载后续 3 句（首句响应最快，适合 API）" },
+  { id: "single", label: "按需单句", desc: "零后台请求，点哪句翻哪句（最省额度）" }
+];
+
+const AGY_MODEL_FAMILIES = [
+  { id: "gemini-4-hydrogen", name: "Gemini Hydrogen", tag: "快速", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "low" },
+  { id: "gemini-4-carbon", name: "Gemini Carbon", tag: "均衡", efforts: ["low", "medium", "high"], defaultEffort: "low" },
+  { id: "gemini-4-neon", name: "Gemini Neon", tag: "旗舰", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "medium" },
+  { id: "gemini-helium", name: "Gemini Helium", tag: "轻量", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "low" },
+  { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", tag: "细腻", efforts: ["low", "medium", "high"], defaultEffort: "low" },
+  { id: "claude-opus-5-5", name: "Claude Opus 5.5", tag: "深度", efforts: ["low", "medium", "high"], defaultEffort: "low" }
+];
+
+const CODEX_DEFAULT_MODELS = [
+  { id: "gpt-5.4", name: "GPT-5.4", tag: "旗舰", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "medium" },
+  { id: "gpt-5.3-codex", name: "GPT-5.3 Codex", tag: "均衡", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "medium" },
+  { id: "gpt-5.2-codex", name: "GPT-5.2 Codex", tag: "稳定", efforts: ["low", "medium", "high"], defaultEffort: "medium" },
+  { id: "o4-mini", name: "o4-mini", tag: "快速", efforts: ["low", "medium", "high"], defaultEffort: "low" }
+];
+
+const BUILTIN_CLI_SOURCES = {
+  agy: {
+    id: "agy",
+    name: "Antigravity CLI",
+    shortName: "Antigravity",
+    binaryName: "agy",
+    defaultEnabled: true,
+    defaultModels: AGY_MODEL_FAMILIES.map((m) => m.id),
+    policyNotice: "调用本机未修改官方 agy -p（不提取 Token）。Google 官方条款允许无头 CLI 搭配第三方界面，建议高频翻译使用「整页批量」或「按需单句」策略。"
+  },
+  codex: {
+    id: "codex",
+    name: "Codex CLI",
+    shortName: "Codex",
+    binaryName: "codex",
+    defaultEnabled: false,
+    defaultModels: CODEX_DEFAULT_MODELS.map((m) => m.id),
+    policyNotice: "调用本机未修改官方 codex exec（只读沙盒、不提取 Token）。仅限个人已登录账号低频自用，高频翻译建议使用「整页批量」或官方 API。"
+  }
 };
 
 const BUILTIN_DIRECT_PROVIDERS = [
@@ -125,14 +168,18 @@ function cloneTemplateConfig(templateId) {
   return { templateId: tpl.id, categories };
 }
 
-const DEFAULT_ASK_MODELS = [
-  { id: "gemini-4-hydrogen", name: "Gemini Hydrogen", tag: "快速", provider: "agy", providerName: "Antigravity CLI", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "low", effortMode: "suffix" },
-  { id: "gemini-4-carbon", name: "Gemini Carbon", tag: "均衡", provider: "agy", providerName: "Antigravity CLI", efforts: ["low", "medium", "high"], defaultEffort: "low", effortMode: "suffix" },
-  { id: "gemini-4-neon", name: "Gemini Neon", tag: "旗舰", provider: "agy", providerName: "Antigravity CLI", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "medium", effortMode: "suffix" },
-  { id: "gemini-helium", name: "Gemini Helium", tag: "轻量", provider: "agy", providerName: "Antigravity CLI", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "low", effortMode: "suffix" },
-  { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", tag: "细腻", provider: "agy", providerName: "Antigravity CLI", efforts: ["low", "medium", "high"], defaultEffort: "low", effortMode: "suffix" },
-  { id: "claude-opus-5-5", name: "Claude Opus 5.5", tag: "深度", provider: "agy", providerName: "Antigravity CLI", efforts: ["low", "medium", "high"], defaultEffort: "low", effortMode: "suffix" }
-];
+const DEFAULT_ASK_MODELS = AGY_MODEL_FAMILIES.map((m) => ({
+  id: `cli::agy::${m.id}`,
+  rawModelId: m.id,
+  name: m.name,
+  tag: m.tag,
+  sourceKind: "cli",
+  sourceId: "agy",
+  providerName: "Antigravity CLI",
+  efforts: m.efforts.slice(),
+  defaultEffort: m.defaultEffort,
+  effortMode: "agy_suffix"
+}));
 
 // 6-color academic palette: exact 1-to-1 color pairing between PDF English chunks and natural-order Chinese chunks
 const CHUNK_PALETTE = [
@@ -176,15 +223,52 @@ const UPRIGHT_MATH_WORDS = new Set([
 
 let activeControllers = new Map();
 
-// MARK: - Multi-Provider Backend Config, Live /models Fetch, Cross-Platform Store & Dual-Mode Router
+// MARK: - Unified Model Sources (Equalized CLI + OpenAI-Compatible API), Scene Routing & Native Zotero Subprocess Runners
+
+function getDefaultCLISource(cliId) {
+  const def = BUILTIN_CLI_SOURCES[cliId];
+  return {
+    id: def.id,
+    enabled: !!def.defaultEnabled,
+    binaryPath: "",
+    enabledModels: def.defaultModels.slice()
+  };
+}
+
+function normalizeCLISource(raw, cliId) {
+  const def = getDefaultCLISource(cliId);
+  if (!raw || typeof raw !== "object") return def;
+  const seen = new Set();
+  const models = [];
+  const srcList = Array.isArray(raw.enabledModels) ? raw.enabledModels : def.enabledModels;
+  for (const m of srcList) {
+    const c = String(m || "").trim();
+    if (c && !seen.has(c)) {
+      seen.add(c);
+      models.push(c);
+    }
+  }
+  return {
+    id: cliId,
+    enabled: typeof raw.enabled === "boolean" ? raw.enabled : def.enabled,
+    binaryPath: typeof raw.binaryPath === "string" ? raw.binaryPath.trim() : "",
+    enabledModels: models
+  };
+}
 
 function getDefaultBackendConfig() {
   return {
-    version: 2,
-    mode: "auto", // "auto" | "direct" | "daemon"
-    daemonUrl: DAEMON_BASE,
-    activeProviderId: "deepseek",
-    translationTarget: { providerId: "deepseek", modelId: "deepseek-chat" },
+    version: 3,
+    activeSourceId: "agy",
+    scenes: {
+      translation: "", // empty = auto-pick first ready source model
+      classify: "follow_translation"
+    },
+    translationStrategy: "auto", // "auto" | "page_batch" | "prefetch" | "single"
+    cliSources: {
+      agy: getDefaultCLISource("agy"),
+      codex: getDefaultCLISource("codex")
+    },
     providers: BUILTIN_DIRECT_PROVIDERS.map((p) => ({
       id: p.id,
       name: p.name,
@@ -238,11 +322,9 @@ function loadBackendConfig() {
     if (raw && typeof raw === "string") {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === "object") {
-        // Migrate legacy v1 flat config seamlessly
-        if (parsed.version !== 2 && !Array.isArray(parsed.providers)) {
+        // Migrate legacy v1 flat config
+        if (!Array.isArray(parsed.providers) && parsed.version !== 3) {
           const migrated = getDefaultBackendConfig();
-          migrated.mode = ["auto", "direct", "daemon"].includes(parsed.mode) ? parsed.mode : "auto";
-          migrated.daemonUrl = String(parsed.daemonUrl || DAEMON_BASE).trim().replace(/\/+$/, "") || DAEMON_BASE;
           const legacyModels = [];
           const seen = new Set();
           const addM = (s) => {
@@ -271,15 +353,14 @@ function loadBackendConfig() {
               if (legacyModels.length) p.enabledModels = legacyModels;
             }
           }
-          migrated.activeProviderId = targetId;
-          migrated.translationTarget = {
-            providerId: targetId,
-            modelId: String(parsed.translationModel || legacyModels[0] || "deepseek-chat").trim()
-          };
+          if (parsed.apiKey) {
+            migrated.activeSourceId = targetId;
+            migrated.scenes.translation = `api::${targetId}::${String(parsed.translationModel || legacyModels[0] || "deepseek-chat").trim()}`;
+          }
           return migrated;
         }
 
-        // Normalize v2 config while ensuring built-in providers always exist
+        // Normalize v2 or v3 providers list
         const byId = new Map();
         for (const p of Array.isArray(parsed.providers) ? parsed.providers : []) {
           if (p && p.id) byId.set(String(p.id), p);
@@ -293,24 +374,36 @@ function loadBackendConfig() {
           providers.push(normalizeProviderEntry(extra, null));
         }
 
-        const activeProviderId = providers.some((p) => p.id === parsed.activeProviderId)
-          ? parsed.activeProviderId
-          : providers[0].id;
-        let translationTarget = parsed.translationTarget && typeof parsed.translationTarget === "object"
-          ? {
-              providerId: String(parsed.translationTarget.providerId || activeProviderId),
-              modelId: String(parsed.translationTarget.modelId || "").trim()
-            }
-          : def.translationTarget;
-        if (!providers.some((p) => p.id === translationTarget.providerId)) {
-          translationTarget = { providerId: activeProviderId, modelId: providers[0].enabledModels[0] || "" };
+        const cliSources = {
+          agy: normalizeCLISource(parsed.cliSources?.agy, "agy"),
+          codex: normalizeCLISource(parsed.cliSources?.codex, "codex")
+        };
+
+        let scenes = {
+          translation: typeof parsed.scenes?.translation === "string" ? parsed.scenes.translation.trim() : "",
+          classify: typeof parsed.scenes?.classify === "string" ? parsed.scenes.classify.trim() : "follow_translation"
+        };
+        // Migrate v2 translationTarget
+        if (!scenes.translation && parsed.translationTarget?.providerId && parsed.translationTarget?.modelId) {
+          const p = providers.find((x) => x.id === parsed.translationTarget.providerId);
+          if (p && p.apiKey) {
+            scenes.translation = `api::${p.id}::${parsed.translationTarget.modelId}`;
+          }
         }
+        if (!scenes.classify) scenes.classify = "follow_translation";
+
+        const allValidSourceIds = new Set(["agy", "codex", ...providers.map((p) => p.id)]);
+        const rawActive = parsed.activeSourceId || parsed.activeProviderId || "agy";
+        const activeSourceId = allValidSourceIds.has(rawActive) ? rawActive : "agy";
+        const validStrat = new Set(["auto", "page_batch", "prefetch", "single"]);
+        const translationStrategy = validStrat.has(parsed.translationStrategy) ? parsed.translationStrategy : "auto";
+
         return {
-          version: 2,
-          mode: ["auto", "direct", "daemon"].includes(parsed.mode) ? parsed.mode : "auto",
-          daemonUrl: String(parsed.daemonUrl || DAEMON_BASE).trim().replace(/\/+$/, "") || DAEMON_BASE,
-          activeProviderId,
-          translationTarget,
+          version: 3,
+          activeSourceId,
+          scenes,
+          translationStrategy,
+          cliSources,
           providers
         };
       }
@@ -321,23 +414,30 @@ function loadBackendConfig() {
 
 function saveBackendConfig(cfg) {
   const base = getDefaultBackendConfig();
-  const normalized = {
-    version: 2,
-    mode: ["auto", "direct", "daemon"].includes(cfg?.mode) ? cfg.mode : base.mode,
-    daemonUrl: String(cfg?.daemonUrl || DAEMON_BASE).trim().replace(/\/+$/, "") || DAEMON_BASE,
-    activeProviderId: String(cfg?.activeProviderId || "deepseek"),
-    translationTarget: cfg?.translationTarget || base.translationTarget,
-    providers: Array.isArray(cfg?.providers) && cfg.providers.length
-      ? cfg.providers.map((p) => normalizeProviderEntry(p, BUILTIN_DIRECT_PROVIDERS.find((b) => b.id === p.id) || null))
-      : base.providers
+  const providers = Array.isArray(cfg?.providers) && cfg.providers.length
+    ? cfg.providers.map((p) => normalizeProviderEntry(p, BUILTIN_DIRECT_PROVIDERS.find((b) => b.id === p.id) || null))
+    : base.providers;
+  const cliSources = {
+    agy: normalizeCLISource(cfg?.cliSources?.agy, "agy"),
+    codex: normalizeCLISource(cfg?.cliSources?.codex, "codex")
   };
-  if (!normalized.providers.some((p) => p.id === normalized.activeProviderId)) {
-    normalized.activeProviderId = normalized.providers[0].id;
-  }
+  const allValidSourceIds = new Set(["agy", "codex", ...providers.map((p) => p.id)]);
+  const activeSourceId = allValidSourceIds.has(cfg?.activeSourceId) ? cfg.activeSourceId : "agy";
+  const validStrat = new Set(["auto", "page_batch", "prefetch", "single"]);
+  const normalized = {
+    version: 3,
+    activeSourceId,
+    scenes: {
+      translation: String(cfg?.scenes?.translation || "").trim(),
+      classify: String(cfg?.scenes?.classify || "follow_translation").trim() || "follow_translation"
+    },
+    translationStrategy: validStrat.has(cfg?.translationStrategy) ? cfg.translationStrategy : "auto",
+    cliSources,
+    providers
+  };
   try {
     Zotero.Prefs.set(BACKEND_CONFIG_PREF_KEY, JSON.stringify(normalized), true);
   } catch (_) {}
-  _daemonProbeCache.checkedAt = 0;
   return normalized;
 }
 
@@ -349,28 +449,37 @@ function getConfiguredDirectProviders(cfg) {
   return (cfg?.providers || []).filter((p) => p.apiKey && p.apiKey.trim().length > 0);
 }
 
-function hasAnyDirectProviderKey(cfg) {
-  return getConfiguredDirectProviders(cfg).length > 0;
-}
-
-function getActiveDirectTranslationSpec(cfg) {
-  const configured = getConfiguredDirectProviders(cfg);
-  if (!configured.length) return null;
-  const pref = cfg.translationTarget;
-  if (pref?.providerId) {
-    const p = configured.find((x) => x.id === pref.providerId);
-    if (p) {
-      const m = (pref.modelId && p.enabledModels.includes(pref.modelId))
-        ? pref.modelId
-        : (pref.modelId || p.enabledModels[0] || p.fetchedModels[0] || "");
-      if (m) return { provider: p, modelId: m };
+function parseUnifiedModelKey(key) {
+  const s = String(key || "").trim();
+  if (!s) return null;
+  if (s.startsWith("cli::")) {
+    const rest = s.slice(5);
+    const sep = rest.indexOf("::");
+    if (sep > 0) return { kind: "cli", sourceId: rest.slice(0, sep), modelId: rest.slice(sep + 2) };
+  }
+  if (s.startsWith("api::")) {
+    const rest = s.slice(5);
+    const sep = rest.indexOf("::");
+    if (sep > 0) return { kind: "api", sourceId: rest.slice(0, sep), modelId: rest.slice(sep + 2) };
+  }
+  if (s.startsWith("direct::")) {
+    const rest = s.slice(8);
+    const sep = rest.indexOf("::");
+    if (sep > 0) return { kind: "api", sourceId: rest.slice(0, sep), modelId: rest.slice(sep + 2) };
+  }
+  // Legacy bare agy model IDs
+  for (const suf of ["-xhigh", "-high", "-medium", "-low"]) {
+    if (s.endsWith(suf)) {
+      const fam = s.slice(0, -suf.length);
+      if (AGY_MODEL_FAMILIES.some((m) => m.id === fam)) {
+        return { kind: "cli", sourceId: "agy", modelId: fam };
+      }
     }
   }
-  const active = configured.find((x) => x.id === cfg.activeProviderId) || configured[0];
-  return {
-    provider: active,
-    modelId: active.enabledModels[0] || active.fetchedModels[0] || "deepseek-chat"
-  };
+  if (AGY_MODEL_FAMILIES.some((m) => m.id === s)) {
+    return { kind: "cli", sourceId: "agy", modelId: s };
+  }
+  return null;
 }
 
 function inferDirectModelCapability(modelId) {
@@ -385,40 +494,6 @@ function inferDirectModelCapability(modelId) {
     return { tag: "快速", efforts: [], defaultEffort: "off", effortMode: "none" };
   }
   return { tag: "", efforts: [], defaultEffort: "off", effortMode: "none" };
-}
-
-function getDirectModelCatalog(cfg) {
-  const list = [];
-  for (const p of getConfiguredDirectProviders(cfg)) {
-    const models = p.enabledModels.length ? p.enabledModels : (p.fetchedModels.slice(0, 3));
-    for (const modelId of models) {
-      const cap = inferDirectModelCapability(modelId);
-      const shortDisplay = modelId.includes("/") ? modelId.split("/").slice(1).join("/") : modelId;
-      list.push({
-        id: `direct::${p.id}::${modelId}`,
-        rawModelId: modelId,
-        name: shortDisplay,
-        fullName: modelId,
-        tag: cap.tag,
-        provider: `direct:${p.id}`,
-        providerId: p.id,
-        providerName: p.name,
-        efforts: cap.efforts,
-        defaultEffort: cap.defaultEffort,
-        effortMode: cap.effortMode
-      });
-    }
-  }
-  return list;
-}
-
-function parseDirectModelKey(key) {
-  const str = String(key || "");
-  if (!str.startsWith("direct::")) return null;
-  const rest = str.slice("direct::".length);
-  const sep = rest.indexOf("::");
-  if (sep < 0) return null;
-  return { providerId: rest.slice(0, sep), modelId: rest.slice(sep + 2) };
 }
 
 function buildDirectModelsEndpoint(baseUrl) {
@@ -457,6 +532,554 @@ async function fetchProviderModelsFromAPI(provider) {
   }
   ids.sort((a, b) => a.localeCompare(b));
   return ids;
+}
+
+// MARK: - Native Zotero Subprocess Engine (Cross-Platform agy & codex CLI)
+
+function getZoteroSubprocess() {
+  if (typeof Subprocess !== "undefined") return Subprocess;
+  try {
+    return ChromeUtils.importESModule("resource://gre/modules/Subprocess.sys.mjs").Subprocess;
+  } catch (_) {}
+  try {
+    return ChromeUtils.import("resource://gre/modules/Subprocess.jsm").Subprocess;
+  } catch (_) {}
+  return null;
+}
+
+function isWindowsOS() {
+  try {
+    return Services?.appinfo?.OS === "WINNT";
+  } catch (_) {
+    return false;
+  }
+}
+
+function getUserHomeDir(env) {
+  return env?.HOME || env?.USERPROFILE || "";
+}
+
+function expandHomePath(p, env) {
+  const s = String(p || "").trim();
+  if (!s) return "";
+  if (s.startsWith("~/") || s === "~") {
+    const home = getUserHomeDir(env);
+    return home ? home + s.slice(1) : s;
+  }
+  return s;
+}
+
+async function buildEnrichedCLIEnv() {
+  const sp = getZoteroSubprocess();
+  const env = sp?.getEnvironment ? Object.assign({}, sp.getEnvironment()) : {};
+  const isWin = isWindowsOS();
+  const sep = isWin ? ";" : ":";
+  const pathKey = Object.keys(env).find((k) => k.toLowerCase() === "path") || "PATH";
+  const home = getUserHomeDir(env);
+  const extras = [];
+
+  if (isWin) {
+    if (env.APPDATA) extras.push(`${env.APPDATA}\\npm`);
+    if (env.LOCALAPPDATA) extras.push(`${env.LOCALAPPDATA}\\Programs\\antigravity`);
+    if (home) extras.push(`${home}\\.local\\bin`);
+  } else {
+    if (home) {
+      extras.push(`${home}/.local/bin`, `${home}/.npm-global/bin`, `${home}/.volta/bin`, `${home}/.bun/bin`);
+      // Include latest nvm node bin if present so npm-installed codex works from GUI Zotero
+      if (typeof IOUtils !== "undefined" && typeof PathUtils !== "undefined") {
+        try {
+          const nvmRoot = PathUtils.join(home, ".nvm", "versions", "node");
+          if (await IOUtils.exists(nvmRoot)) {
+            const entries = await IOUtils.getChildren(nvmRoot);
+            entries.sort().reverse();
+            for (const dir of entries.slice(0, 3)) {
+              extras.push(PathUtils.join(dir, "bin"));
+            }
+          }
+        } catch (_) {}
+      }
+    }
+    extras.push("/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin");
+  }
+
+  const existing = String(env[pathKey] || "").split(sep).filter(Boolean);
+  const merged = [];
+  const seen = new Set();
+  for (const dir of [...extras, ...existing]) {
+    if (dir && !seen.has(dir)) {
+      seen.add(dir);
+      merged.push(dir);
+    }
+  }
+  env[pathKey] = merged.join(sep);
+  return env;
+}
+
+const _cliDetectCache = {
+  agy: { checked: false, found: false, path: "", customPath: "" },
+  codex: { checked: false, found: false, path: "", customPath: "" }
+};
+
+async function detectCLIBinary(cliType, customPath = "", force = false) {
+  const def = BUILTIN_CLI_SOURCES[cliType];
+  if (!def) return { found: false, path: "" };
+  const cache = _cliDetectCache[cliType];
+  const cleanCustom = String(customPath || "").trim();
+  if (!force && cache.checked && cache.customPath === cleanCustom) {
+    return { found: cache.found, path: cache.path };
+  }
+
+  const sp = getZoteroSubprocess();
+  if (!sp) {
+    cache.checked = true;
+    cache.found = false;
+    cache.path = "";
+    cache.customPath = cleanCustom;
+    return { found: false, path: "" };
+  }
+
+  const env = await buildEnrichedCLIEnv();
+  let resolved = "";
+
+  const tryPath = async (candidate) => {
+    const p = expandHomePath(candidate, env);
+    if (!p) return "";
+    try {
+      if (typeof IOUtils !== "undefined" && (await IOUtils.exists(p))) return p;
+    } catch (_) {}
+    return "";
+  };
+
+  if (cleanCustom) {
+    resolved = await tryPath(cleanCustom);
+  }
+
+  if (!resolved && typeof sp.pathSearch === "function") {
+    try {
+      const found = await sp.pathSearch(def.binaryName, env);
+      if (found) resolved = String(found);
+    } catch (_) {}
+  }
+
+  if (!resolved && !isWindowsOS()) {
+    const home = getUserHomeDir(env);
+    const fallbacks = [
+      home ? `${home}/.local/bin/${def.binaryName}` : "",
+      `/opt/homebrew/bin/${def.binaryName}`,
+      `/usr/local/bin/${def.binaryName}`
+    ];
+    for (const f of fallbacks) {
+      resolved = await tryPath(f);
+      if (resolved) break;
+    }
+  }
+
+  cache.checked = true;
+  cache.found = !!resolved;
+  cache.path = resolved;
+  cache.customPath = cleanCustom;
+  return { found: cache.found, path: cache.path };
+}
+
+function getCLIDetectSnapshot(cliType) {
+  return _cliDetectCache[cliType] || { checked: false, found: false, path: "" };
+}
+
+async function ensureCLIWorkdir() {
+  const dataDir = LocalPaperStore.getDataDir();
+  if (!dataDir || typeof PathUtils === "undefined" || typeof IOUtils === "undefined") return null;
+  const wd = PathUtils.join(dataDir, "cli-workdir");
+  try {
+    await IOUtils.makeDirectory(wd, { ignoreExisting: true, createAncestors: true });
+    return wd;
+  } catch (_) {
+    return null;
+  }
+}
+
+function resolveAgyConcreteModelId(familyOrFull, effort) {
+  const trimmed = String(familyOrFull || "").trim();
+  if (!trimmed) return "gemini-4-hydrogen-low";
+  let base = trimmed;
+  let embedded = "";
+  for (const suf of ["-xhigh", "-high", "-medium", "-low"]) {
+    if (base.endsWith(suf)) {
+      base = base.slice(0, -suf.length);
+      embedded = suf.slice(1);
+      break;
+    }
+  }
+  const fam = AGY_MODEL_FAMILIES.find((m) => m.id === base);
+  if (fam) {
+    const desired = (effort && effort !== "off") ? String(effort).toLowerCase() : (embedded || fam.defaultEffort);
+    const eff = fam.efforts.includes(desired) ? desired : fam.defaultEffort;
+    return `${fam.id}-${eff}`;
+  }
+  return trimmed;
+}
+
+async function readPipeAll(pipe) {
+  let out = "";
+  try {
+    let chunk;
+    while ((chunk = await pipe.readString())) {
+      out += chunk;
+    }
+  } catch (_) {}
+  return out;
+}
+
+async function callAntigravityCLI(cliSrc, systemPrompt, userPrompt, modelId, effort) {
+  const sp = getZoteroSubprocess();
+  if (!sp) throw new Error("当前 Zotero 环境不支持本机 CLI 子进程调用");
+  const det = await detectCLIBinary("agy", cliSrc?.binaryPath || "", false);
+  if (!det.found || !det.path) {
+    throw new Error("未检测到本机 agy CLI，请在「设置 → 模型来源」核对路径或改用 API 服务商");
+  }
+
+  const env = await buildEnrichedCLIEnv();
+  const workdir = await ensureCLIWorkdir();
+  const concreteModel = resolveAgyConcreteModelId(modelId, effort);
+  const combinedPrompt = `<SYSTEM_INSTRUCTIONS>\n${systemPrompt}\n</SYSTEM_INSTRUCTIONS>\n\n<USER_TASK>\n${userPrompt}\n</USER_TASK>`;
+
+  const proc = await sp.call({
+    command: det.path,
+    arguments: [
+      "--output-format", "stream-json",
+      "--disable-slash-commands",
+      "--model", concreteModel,
+      `-p=${combinedPrompt}`
+    ],
+    workdir: workdir || undefined,
+    environment: env,
+    stderr: "pipe"
+  });
+  try { await proc.stdin.close(); } catch (_) {}
+
+  const [stdoutRaw, stderrRaw, waitRes] = await Promise.all([
+    readPipeAll(proc.stdout),
+    readPipeAll(proc.stderr),
+    proc.wait()
+  ]);
+
+  let streamedText = "";
+  let fallbackResponse = "";
+  let failureMsg = "";
+
+  for (const line of stdoutRaw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    let obj = null;
+    try { obj = JSON.parse(trimmed); } catch (_) { continue; }
+    if (obj?.event === "step_update" && obj?.step_update?.step_type === "agent_response") {
+      if (typeof obj.step_update.text_delta === "string") {
+        streamedText += obj.step_update.text_delta;
+      }
+    } else if (obj?.event === "result" && obj?.result) {
+      const status = String(obj.result.status || "SUCCESS");
+      if (status !== "SUCCESS") {
+        failureMsg = obj.result.error || obj.result.response || `CLI 返回状态 ${status}`;
+      } else if (typeof obj.result.response === "string" && obj.result.response) {
+        fallbackResponse = obj.result.response;
+      }
+    }
+  }
+
+  const finalText = (streamedText || fallbackResponse).trim();
+  if (failureMsg) {
+    throw new Error(`Antigravity CLI 调用失败：${failureMsg}`);
+  }
+  if (!finalText) {
+    const errDetail = stderrRaw.trim().slice(0, 260) || `退出码 ${waitRes?.exitCode ?? "?"}`;
+    throw new Error(`Antigravity CLI 返回为空：${errDetail}`);
+  }
+  return finalText;
+}
+
+async function fetchAgyModelsFromCLI(cliSrc) {
+  const sp = getZoteroSubprocess();
+  if (!sp) throw new Error("当前 Zotero 环境不支持子进程调用");
+  const det = await detectCLIBinary("agy", cliSrc?.binaryPath || "", true);
+  if (!det.found || !det.path) throw new Error("未检测到本机 agy CLI");
+  const env = await buildEnrichedCLIEnv();
+  const proc = await sp.call({
+    command: det.path,
+    arguments: ["models"],
+    environment: env,
+    stderr: "pipe"
+  });
+  try { await proc.stdin.close(); } catch (_) {}
+  const [stdoutRaw, stderrRaw] = await Promise.all([
+    readPipeAll(proc.stdout),
+    readPipeAll(proc.stderr),
+    proc.wait()
+  ]);
+  const families = [];
+  const seen = new Set();
+  for (const rawLine of stdoutRaw.split(/\r?\n/)) {
+    const cleanLine = rawLine.replace(/\x1b\[[0-9;]*[a-zA-Z]/g, "").trim();
+    const m = cleanLine.match(/^([a-z0-9][a-z0-9._-]+)\s+/i);
+    if (!m) continue;
+    let id = m[1];
+    if (id.includes("orchestrator")) continue;
+    for (const suf of ["-xhigh", "-high", "-medium", "-low"]) {
+      if (id.endsWith(suf)) {
+        id = id.slice(0, -suf.length);
+        break;
+      }
+    }
+    if (id && !seen.has(id)) {
+      seen.add(id);
+      families.push(id);
+    }
+  }
+  if (!families.length && stderrRaw.trim()) {
+    throw new Error(stderrRaw.trim().slice(0, 200));
+  }
+  return families;
+}
+
+async function callCodexCLI(cliSrc, systemPrompt, userPrompt, modelId, effort) {
+  const sp = getZoteroSubprocess();
+  if (!sp) throw new Error("当前 Zotero 环境不支持本机 CLI 子进程调用");
+  const det = await detectCLIBinary("codex", cliSrc?.binaryPath || "", false);
+  if (!det.found || !det.path) {
+    throw new Error("未检测到本机 codex CLI，请在「设置 → 模型来源」核对路径或改用 API 服务商");
+  }
+
+  const env = await buildEnrichedCLIEnv();
+  const workdir = await ensureCLIWorkdir();
+  const combinedPrompt = `<SYSTEM_INSTRUCTIONS>\n${systemPrompt}\n</SYSTEM_INSTRUCTIONS>\n\n<USER_TASK>\n${userPrompt}\n</USER_TASK>`;
+
+  const args = ["exec", "--skip-git-repo-check", "--sandbox", "read-only", "--json"];
+  if (modelId && String(modelId).trim()) {
+    args.push("--model", String(modelId).trim());
+  }
+  const cleanEffort = String(effort || "").trim().toLowerCase();
+  if (["low", "medium", "high", "xhigh"].includes(cleanEffort)) {
+    args.push("-c", `model_reasoning_effort="${cleanEffort}"`);
+  }
+  args.push("-");
+
+  const proc = await sp.call({
+    command: det.path,
+    arguments: args,
+    workdir: workdir || undefined,
+    environment: env,
+    stderr: "pipe"
+  });
+  await proc.stdin.write(combinedPrompt);
+  await proc.stdin.close();
+
+  const [stdoutRaw, stderrRaw, waitRes] = await Promise.all([
+    readPipeAll(proc.stdout),
+    readPipeAll(proc.stderr),
+    proc.wait()
+  ]);
+
+  let lastAgentMsg = "";
+  let deltaText = "";
+  let errText = "";
+
+  for (const line of stdoutRaw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    let obj = null;
+    try { obj = JSON.parse(trimmed); } catch (_) { continue; }
+    if (obj?.type === "error" || obj?.type === "turn.failed") {
+      errText = obj?.message || obj?.error?.message || errText;
+    }
+    if (obj?.type === "item.completed" && obj?.item) {
+      const it = obj.item;
+      if (it.type === "agent_message" || it.type === "message") {
+        if (typeof it.text === "string" && it.text.trim()) {
+          lastAgentMsg = it.text.trim();
+        } else if (Array.isArray(it.content)) {
+          const joined = it.content.map((c) => c?.text || "").join("").trim();
+          if (joined) lastAgentMsg = joined;
+        }
+      }
+    } else if (typeof obj?.delta === "string") {
+      deltaText += obj.delta;
+    }
+  }
+
+  const finalText = (lastAgentMsg || deltaText).trim();
+  if (finalText) return finalText;
+  const fallback = stdoutRaw.trim();
+  if (waitRes?.exitCode === 0 && fallback && !fallback.startsWith("{")) return fallback;
+  const detail = errText || stderrRaw.trim().slice(0, 260) || `退出码 ${waitRes?.exitCode ?? "?"}`;
+  throw new Error(`Codex CLI 调用失败：${detail}`);
+}
+
+// Unified model catalog across ALL ready sources (equalized CLI + API)
+function getUnifiedModelCatalog(cfg, includeUncheckedCLI = false) {
+  const list = [];
+
+  // 1. CLI sources (Antigravity CLI, Codex CLI)
+  for (const cliId of ["agy", "codex"]) {
+    const cliSrc = cfg.cliSources?.[cliId];
+    const def = BUILTIN_CLI_SOURCES[cliId];
+    const snap = getCLIDetectSnapshot(cliId);
+    if (!cliSrc?.enabled) continue;
+    if (!includeUncheckedCLI && snap.checked && !snap.found) continue;
+    for (const modelId of cliSrc.enabledModels || []) {
+      if (cliId === "agy") {
+        const meta = AGY_MODEL_FAMILIES.find((m) => m.id === modelId);
+        list.push({
+          id: `cli::agy::${modelId}`,
+          rawModelId: modelId,
+          name: meta ? meta.name : modelId,
+          fullName: modelId,
+          tag: meta ? meta.tag : "CLI",
+          sourceKind: "cli",
+          sourceId: "agy",
+          providerName: def.name,
+          efforts: meta ? meta.efforts.slice() : ["low", "medium", "high"],
+          defaultEffort: meta ? meta.defaultEffort : "low",
+          effortMode: "agy_suffix"
+        });
+      } else {
+        const meta = CODEX_DEFAULT_MODELS.find((m) => m.id === modelId);
+        list.push({
+          id: `cli::codex::${modelId}`,
+          rawModelId: modelId,
+          name: meta ? meta.name : modelId,
+          fullName: modelId,
+          tag: meta ? meta.tag : "CLI",
+          sourceKind: "cli",
+          sourceId: "codex",
+          providerName: def.name,
+          efforts: meta ? meta.efforts.slice() : ["low", "medium", "high"],
+          defaultEffort: meta ? meta.defaultEffort : "medium",
+          effortMode: "codex_flag"
+        });
+      }
+    }
+  }
+
+  // 2. OpenAI-compatible API providers with API Key configured
+  for (const p of getConfiguredDirectProviders(cfg)) {
+    const models = p.enabledModels.length ? p.enabledModels : p.fetchedModels.slice(0, 3);
+    for (const modelId of models) {
+      const cap = inferDirectModelCapability(modelId);
+      const shortDisplay = modelId.includes("/") ? modelId.split("/").slice(1).join("/") : modelId;
+      list.push({
+        id: `api::${p.id}::${modelId}`,
+        rawModelId: modelId,
+        name: shortDisplay,
+        fullName: modelId,
+        tag: cap.tag,
+        sourceKind: "api",
+        sourceId: p.id,
+        providerName: p.name,
+        efforts: cap.efforts,
+        defaultEffort: cap.defaultEffort,
+        effortMode: cap.effortMode
+      });
+    }
+  }
+
+  return list;
+}
+
+async function resolveSceneModelTarget(cfg, sceneName = "translation", explicitKey = "") {
+  // Ensure enabled CLI binaries have been probed at least once
+  for (const cliId of ["agy", "codex"]) {
+    if (cfg.cliSources?.[cliId]?.enabled && !_cliDetectCache[cliId].checked) {
+      await detectCLIBinary(cliId, cfg.cliSources[cliId].binaryPath || "", false);
+    }
+  }
+  const catalog = getUnifiedModelCatalog(cfg, false);
+
+  const tryResolveKey = (k) => {
+    if (!k) return null;
+    const parsed = parseUnifiedModelKey(k);
+    if (!parsed) return null;
+    const exactId = `${parsed.kind}::${parsed.sourceId}::${parsed.modelId}`;
+    const inCatalog = catalog.find((m) => m.id === exactId);
+    if (inCatalog) return inCatalog;
+    // Allow direct execution if API key or CLI is ready even if model wasn't in enabled list
+    if (parsed.kind === "api") {
+      const p = getProviderById(cfg, parsed.sourceId);
+      if (p && p.apiKey) {
+        return {
+          id: exactId,
+          rawModelId: parsed.modelId,
+          name: parsed.modelId,
+          sourceKind: "api",
+          sourceId: p.id,
+          providerName: p.name,
+          efforts: inferDirectModelCapability(parsed.modelId).efforts,
+          defaultEffort: inferDirectModelCapability(parsed.modelId).defaultEffort,
+          effortMode: inferDirectModelCapability(parsed.modelId).effortMode
+        };
+      }
+    } else if (parsed.kind === "cli") {
+      const snap = getCLIDetectSnapshot(parsed.sourceId);
+      if (cfg.cliSources?.[parsed.sourceId]?.enabled && snap.found) {
+        return {
+          id: exactId,
+          rawModelId: parsed.modelId,
+          name: parsed.modelId,
+          sourceKind: "cli",
+          sourceId: parsed.sourceId,
+          providerName: BUILTIN_CLI_SOURCES[parsed.sourceId]?.name || parsed.sourceId,
+          efforts: ["low", "medium", "high"],
+          defaultEffort: "low",
+          effortMode: parsed.sourceId === "agy" ? "agy_suffix" : "codex_flag"
+        };
+      }
+    }
+    return null;
+  };
+
+  if (explicitKey) {
+    const hit = tryResolveKey(explicitKey);
+    if (hit) return hit;
+  }
+
+  let sceneKey = cfg.scenes?.[sceneName] || "";
+  if (sceneName === "classify" && (!sceneKey || sceneKey === "follow_translation")) {
+    sceneKey = cfg.scenes?.translation || "";
+  }
+  const sceneHit = tryResolveKey(sceneKey);
+  if (sceneHit) return sceneHit;
+
+  if (catalog.length > 0) return catalog[0];
+  throw new Error("尚未配置可用模型，请打开侧边栏「设置」填入 API Key 或启用本机 CLI");
+}
+
+function getEffectiveTranslationStrategy(cfg) {
+  const pref = cfg?.translationStrategy || "auto";
+  if (pref === "page_batch" || pref === "prefetch" || pref === "single") return pref;
+  const tKey = cfg?.scenes?.translation || "";
+  const parsed = parseUnifiedModelKey(tKey);
+  if (parsed) {
+    return parsed.kind === "cli" ? "page_batch" : "prefetch";
+  }
+  // Auto-fallback: if any API key is configured and agy isn't ready, use prefetch; if CLI is ready, use page_batch
+  if (cfg?.cliSources?.agy?.enabled && getCLIDetectSnapshot("agy").found) return "page_batch";
+  if (cfg?.cliSources?.codex?.enabled && getCLIDetectSnapshot("codex").found) return "page_batch";
+  return "prefetch";
+}
+
+async function callUnifiedLLM(cfg, sceneName, systemPrompt, userPrompt, explicitModelKey = "", effort = "") {
+  const target = await resolveSceneModelTarget(cfg, sceneName, explicitModelKey);
+  if (target.sourceKind === "cli") {
+    const cliSrc = cfg.cliSources?.[target.sourceId];
+    const eff = effort || target.defaultEffort || "low";
+    if (target.sourceId === "agy") {
+      return await callAntigravityCLI(cliSrc, systemPrompt, userPrompt, target.rawModelId, eff);
+    }
+    if (target.sourceId === "codex") {
+      return await callCodexCLI(cliSrc, systemPrompt, userPrompt, target.rawModelId, eff);
+    }
+    throw new Error(`不支持的 CLI 来源：${target.sourceId}`);
+  }
+
+  const provider = getProviderById(cfg, target.sourceId);
+  return await callDirectChatCompletion(provider, systemPrompt, userPrompt, target.rawModelId, effort);
 }
 
 function getPrivilegedFetch() {
@@ -558,48 +1181,6 @@ async function installPluginUpdateInPlace(updateInfo) {
     install.addListener(listener);
     install.install();
   });
-}
-
-const _daemonProbeCache = { checkedAt: 0, available: false, url: "" };
-
-async function probeDaemonHealth(daemonUrl, force = false) {
-  const base = String(daemonUrl || DAEMON_BASE).trim().replace(/\/+$/, "") || DAEMON_BASE;
-  const now = Date.now();
-  if (!force && _daemonProbeCache.url === base && now - _daemonProbeCache.checkedAt < 12000) {
-    return _daemonProbeCache.available;
-  }
-  const fetchFn = getPrivilegedFetch();
-  const win = Services.wm.getMostRecentWindow("navigator:browser");
-  const AbortCtrl = win?.AbortController || (typeof AbortController !== "undefined" ? AbortController : null);
-  const ctrl = AbortCtrl ? new AbortCtrl() : null;
-  const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, 750) : null;
-  try {
-    const resp = await fetchFn(`${base}/api/health`, {
-      method: "GET",
-      signal: ctrl?.signal
-    });
-    const ok = !!resp?.ok;
-    _daemonProbeCache.checkedAt = Date.now();
-    _daemonProbeCache.available = ok;
-    _daemonProbeCache.url = base;
-    return ok;
-  } catch (_) {
-    _daemonProbeCache.checkedAt = Date.now();
-    _daemonProbeCache.available = false;
-    _daemonProbeCache.url = base;
-    return false;
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
-
-async function resolveActiveBackendMode(forceProbe = false) {
-  const cfg = loadBackendConfig();
-  if (cfg.mode === "direct") return { mode: "direct", cfg };
-  if (cfg.mode === "daemon") return { mode: "daemon", cfg };
-  const daemonUp = await probeDaemonHealth(cfg.daemonUrl, forceProbe);
-  if (daemonUp) return { mode: "daemon", cfg };
-  return { mode: "direct", cfg };
 }
 
 // Cross-platform per-paper JSON persistence inside Zotero data directory (macOS / Windows / Linux)
@@ -725,6 +1306,21 @@ function extractJsonObjectFromLLM(raw) {
   return null;
 }
 
+async function appendSegmentationFeedbackLog(entry) {
+  const dir = LocalPaperStore.getDataDir();
+  if (!dir || typeof PathUtils === "undefined" || typeof IOUtils === "undefined") return;
+  try {
+    await IOUtils.makeDirectory(dir, { ignoreExisting: true, createAncestors: true });
+    const fp = PathUtils.join(dir, "segmentation-feedback.jsonl");
+    const line = JSON.stringify(Object.assign({ timestamp: new Date().toISOString() }, entry)) + "\n";
+    let existing = "";
+    if (await IOUtils.exists(fp)) {
+      existing = await IOUtils.readUTF8(fp);
+    }
+    await IOUtils.writeUTF8(fp, existing + line);
+  } catch (_) {}
+}
+
 function buildDirectChatEndpoint(baseUrl) {
   const clean = String(baseUrl || "").trim().replace(/\/+$/, "");
   if (!clean) throw new Error("请先在侧边栏「设置」中填写 API Base URL");
@@ -732,29 +1328,12 @@ function buildDirectChatEndpoint(baseUrl) {
   return `${clean}/chat/completions`;
 }
 
-async function callDirectChatCompletion(cfgOrProvider, systemPrompt, userPrompt, modelOverride = "", effort = "") {
-  let provider = null;
-  let model = "";
-
-  const parsedDirect = parseDirectModelKey(modelOverride);
-  if (parsedDirect && Array.isArray(cfgOrProvider?.providers)) {
-    provider = getProviderById(cfgOrProvider, parsedDirect.providerId);
-    model = parsedDirect.modelId;
-  } else if (cfgOrProvider && typeof cfgOrProvider.baseUrl === "string" && !Array.isArray(cfgOrProvider.providers)) {
-    provider = cfgOrProvider;
-    model = String(modelOverride || provider.enabledModels?.[0] || "").trim();
-  } else if (Array.isArray(cfgOrProvider?.providers)) {
-    const spec = getActiveDirectTranslationSpec(cfgOrProvider);
-    if (spec) {
-      provider = spec.provider;
-      model = (modelOverride && !String(modelOverride).startsWith("direct::") ? String(modelOverride).trim() : "") || spec.modelId;
-    }
-  }
-
+async function callDirectChatCompletion(provider, systemPrompt, userPrompt, modelId = "", effort = "") {
   if (!provider || !provider.apiKey || !provider.apiKey.trim()) {
-    throw new Error("未配置模型 API Key，请打开侧边栏「设置」填入（或启动本地 Lector.app）");
+    throw new Error("未配置模型 API Key，请打开侧边栏「设置」填入或启用本机 CLI");
   }
   const endpoint = buildDirectChatEndpoint(provider.baseUrl);
+  const model = String(modelId || provider.enabledModels?.[0] || "").trim();
   if (!model) {
     throw new Error(`请先为 ${provider.name} 启用至少一个模型`);
   }
@@ -832,13 +1411,17 @@ async function directBackendHandle(path, method, payload, cfg) {
   const paperId = body.pdfPath || body.title || "default";
 
   if (path === "/api/health") {
-    const spec = getActiveDirectTranslationSpec(cfg);
-    return { ok: true, mode: "direct", model: spec?.modelId || "" };
+    return { ok: true, version: PLUGIN_VERSION };
   }
 
   if (path === "/api/models") {
-    const models = getDirectModelCatalog(cfg);
-    return { models, defaultModel: models[0]?.id || "", defaultEffort: models[0]?.defaultEffort || "off" };
+    for (const cliId of ["agy", "codex"]) {
+      if (cfg.cliSources?.[cliId]?.enabled) {
+        await detectCLIBinary(cliId, cfg.cliSources[cliId].binaryPath || "", false);
+      }
+    }
+    const models = getUnifiedModelCatalog(cfg, false);
+    return { models, defaultModel: models[0]?.id || "", defaultEffort: models[0]?.defaultEffort || "low" };
   }
 
   if (path === "/api/paper/progress/get") {
@@ -872,9 +1455,6 @@ async function directBackendHandle(path, method, payload, cfg) {
     if (!body.refreshGlossary && rec.glossary && rec.glossary.trim()) {
       return { ok: true, glossary: rec.glossary, pageCount: Number(body.pageCount) || 0 };
     }
-    if (!hasAnyDirectProviderKey(cfg)) {
-      return { ok: true, glossary: rec.glossary || "", pageCount: Number(body.pageCount) || 0 };
-    }
     const sys = `你是一名学术论文术语提炼助手。根据论文标题与开头节选，提炼一份简短精准的领域与术语对照表。
 硬性要求：
 1. 全程简体中文，不要寒暄，不要反问，总字数不超过 200 字。
@@ -884,10 +1464,15 @@ async function directBackendHandle(path, method, payload, cfg) {
 - <英文术语> = <最贴合本领域的中文译法>
 （列出 6～12 个本文高频或容易机械直译的术语，例如 Agent = 智能体，Grounding = 对齐/落地，Trace = 运行轨迹。）`;
     const user = `论文标题：${body.title || "未知论文"}\n\n论文开头节选：\n${String(body.openingExcerpt || "").slice(0, 3500)}`;
-    const glossary = await callDirectChatCompletion(cfg, sys, user);
-    rec.glossary = glossary;
-    await LocalPaperStore.save(paperId, rec);
-    return { ok: true, glossary, pageCount: Number(body.pageCount) || 0 };
+    try {
+      const glossary = await callUnifiedLLM(cfg, "translation", sys, user);
+      rec.glossary = glossary;
+      await LocalPaperStore.save(paperId, rec);
+      return { ok: true, glossary, pageCount: Number(body.pageCount) || 0 };
+    } catch (err) {
+      if (body.refreshGlossary) throw err;
+      return { ok: true, glossary: rec.glossary || "", pageCount: Number(body.pageCount) || 0 };
+    }
   }
 
   if (path === "/api/sentence/chunks") {
@@ -912,7 +1497,7 @@ async function directBackendHandle(path, method, payload, cfg) {
       glossary: rec.glossary,
       surroundingParagraph: body.surroundingParagraph
     });
-    const raw = await callDirectChatCompletion(cfg, sys, user);
+    const raw = await callUnifiedLLM(cfg, "translation", sys, user);
     const parsed = extractJsonObjectFromLLM(raw);
     if (!parsed) throw new Error("模型返回格式无法解析");
     const result = normalizeDirectChunksResult(parsed, sentence);
@@ -924,31 +1509,31 @@ async function directBackendHandle(path, method, payload, cfg) {
   if (path === "/api/sentences/batch-chunks") {
     const sentences = Array.isArray(body.sentences) ? body.sentences.map((s) => String(s || "").trim()).filter(Boolean) : [];
     const rec = await LocalPaperStore.load(paperId);
-    const out = {};
+    const outMap = new Map();
     const pending = [];
     for (const s of sentences) {
       const cacheKey = `v2::${s}`;
       if (rec.chunks && rec.chunks[cacheKey]) {
-        out[s] = rec.chunks[cacheKey];
+        outMap.set(s, rec.chunks[cacheKey]);
       } else {
         pending.push(s);
       }
     }
-    if (pending.length > 0 && hasAnyDirectProviderKey(cfg)) {
+    if (pending.length > 0) {
       const sys = `你是英文学术论文的“批量中英意群色彩对齐器”。你会一次性收到多条连续的英文论文句子，请为每一条生成独立的意群对齐结果。
 严格规则：
 1. 对每条句子（按 index 0, 1, 2... 对应）：
    - enChunks 按英文原文顺序连续切分 2～6 块，保留原文拼写和标点，id 从 1 开始，role 为 "core"|"modifier"|"clause"|"connector"。
    - zhOrder 按 100% 自然流畅的中文语序重排，通过 id 对应英文块，严格遵循术语表；行内数学变量用紧凑 $...$ 包裹，标点紧贴前文不留空格。
    - pronounNote：有易错代词时用 ≤25 字点明指代，否则 null。
-2. 只输出合法 JSON 对象，禁止任何解释文字：
+2. 必须覆盖待对齐列表中的每一条句子，只输出合法 JSON 对象，禁止任何解释文字：
 {"results":[{"index":0,"enChunks":[{"id":1,"text":"...","role":"core"}],"zhOrder":[{"id":1,"text":"..."}],"pronounNote":null}]}`;
       const sections = [];
       if (body.title) sections.push(`【当前论文】\n${body.title}`);
       if (rec.glossary) sections.push(`【本文领域与术语表】\n${rec.glossary}`);
-      if (body.surroundingParagraph) sections.push(`【所在页面/段落语境】\n${String(body.surroundingParagraph).slice(0, 1500)}`);
+      if (body.surroundingParagraph) sections.push(`【所在页面/段落语境】\n${String(body.surroundingParagraph).slice(0, 1800)}`);
       sections.push(`【待对齐句子列表】\n${pending.map((s, idx) => `[${idx}] ${s}`).join("\n")}`);
-      const raw = await callDirectChatCompletion(cfg, sys, sections.join("\n\n"));
+      const raw = await callUnifiedLLM(cfg, "translation", sys, sections.join("\n\n"));
       const parsed = extractJsonObjectFromLLM(raw);
       if (Array.isArray(parsed?.results)) {
         for (const item of parsed.results) {
@@ -957,13 +1542,18 @@ async function directBackendHandle(path, method, payload, cfg) {
             const sent = pending[idx];
             const resObj = normalizeDirectChunksResult(item, sent);
             rec.chunks[`v2::${sent}`] = resObj;
-            out[sent] = resObj;
+            outMap.set(sent, resObj);
           }
         }
         await LocalPaperStore.save(paperId, rec);
       }
     }
-    return { results: out };
+    const items = [];
+    for (const s of sentences) {
+      const r = outMap.get(s);
+      if (r) items.push(Object.assign({ sentence: s }, r));
+    }
+    return { items };
   }
 
   if (path === "/api/sentence/ask") {
@@ -994,7 +1584,7 @@ async function directBackendHandle(path, method, payload, cfg) {
     }
     parts.push(`【用户的当前疑问】\n${body.question || ""}`);
 
-    const raw = await callDirectChatCompletion(cfg, sys, parts.join("\n\n"), body.model || "", body.effort || "");
+    const raw = await callUnifiedLLM(cfg, "ask", sys, parts.join("\n\n"), body.model || "", body.effort || "");
     const parsed = extractJsonObjectFromLLM(raw);
     const answer = typeof parsed?.answer === "string" && parsed.answer.trim() ? parsed.answer.trim() : raw;
     const validCats = new Set(["vocab", "syntax", "concept", "insight", "caveat"]);
@@ -1040,10 +1630,15 @@ async function directBackendHandle(path, method, payload, cfg) {
 
   if (path === "/api/qa/history/mark-annotated") {
     const rec = await LocalPaperStore.load(paperId);
-    const qaId = Number(body.qaId);
+    const targetId = String(body.id ?? body.qaId ?? "");
     for (const it of rec.qaHistory || []) {
-      if (Number(it.id) === qaId) {
+      if (String(it.id) === targetId) {
         it.savedAnnotationKey = String(body.annotationKey || "");
+        if (it.annotation) {
+          if (typeof body.note === "string" && body.note.trim()) it.annotation.note = body.note.trim();
+          if (typeof body.category === "string" && body.category.trim()) it.annotation.category = body.category.trim();
+          if (Array.isArray(body.tags)) it.annotation.tags = body.tags.map(String);
+        }
       }
     }
     await LocalPaperStore.save(paperId, rec);
@@ -1097,7 +1692,7 @@ async function directBackendHandle(path, method, payload, cfg) {
       if (body.title) parts.push(`【当前论文】\n${body.title}`);
       if (rec.glossary) parts.push(`【本文领域与术语表】\n${rec.glossary}`);
       parts.push(`【待归类注释列表】\n${lines.join("\n")}`);
-      const raw = await callDirectChatCompletion(cfg, sys, parts.join("\n\n"));
+      const raw = await callUnifiedLLM(cfg, "classify", sys, parts.join("\n\n"));
       const parsed = extractJsonObjectFromLLM(raw);
       for (const r of parsed?.results || []) {
         if (r.key) {
@@ -1121,63 +1716,42 @@ async function directBackendHandle(path, method, payload, cfg) {
   if (path === "/api/segmentation/fix") {
     const rec = await LocalPaperStore.load(paperId);
     if (!Array.isArray(rec.sentenceFixes)) rec.sentenceFixes = [];
-    rec.sentenceFixes = rec.sentenceFixes.filter(
-      (f) => !(Number(f.pageNumber) === Number(body.pageNumber) && f.fixedText === body.fixedText)
-    );
-    rec.sentenceFixes.push({
+    const corrected = String(body.correctedText || body.fixedText || "").trim();
+    const fixObj = {
       pageNumber: Number(body.pageNumber) || 1,
-      mode: body.mode || "replace",
+      fixType: String(body.fixType || body.mode || "replace"),
       originalText: String(body.originalText || ""),
-      fixedText: String(body.fixedText || ""),
-      startOffset: Number(body.startOffset) || 0,
-      endOffset: Number(body.endOffset) || 0
-    });
+      correctedText: corrected,
+      rawStart: Number(body.rawStart ?? body.startOffset ?? 0),
+      rawEnd: Number(body.rawEnd ?? body.endOffset ?? 0)
+    };
+    rec.sentenceFixes = rec.sentenceFixes.filter(
+      (f) => !(Number(f.pageNumber) === fixObj.pageNumber && f.correctedText === fixObj.correctedText)
+    );
+    rec.sentenceFixes.push(fixObj);
     await LocalPaperStore.save(paperId, rec);
+    if (body.diagnostic) {
+      appendSegmentationFeedbackLog({
+        pdfPath: body.pdfPath || "",
+        title: body.title || "",
+        pageNumber: fixObj.pageNumber,
+        fixType: fixObj.fixType,
+        originalText: fixObj.originalText,
+        correctedText: fixObj.correctedText,
+        diagnostic: body.diagnostic
+      }).catch(() => {});
+    }
     return { ok: true };
   }
 
   return { ok: true };
 }
 
-// MARK: - Unified Backend Request Helper (Auto-routes Local Lector.app Daemon or Direct OpenAI-Compatible API)
+// MARK: - Unified In-Plugin Backend Entry (Pure Zotero Plugin, Zero External Daemon Required)
 
 async function daemonRequest(path, method = "GET", payload = null) {
-  const { mode, cfg } = await resolveActiveBackendMode(false);
-  // If user explicitly chose a direct provider model in Ask, dispatch straight to that Direct API provider
-  if (path === "/api/sentence/ask" && payload && typeof payload.model === "string" && payload.model.startsWith("direct::")) {
-    return await directBackendHandle(path, method, payload, cfg);
-  }
-  if (mode === "direct") {
-    return await directBackendHandle(path, method, payload, cfg);
-  }
-
-  const url = `${cfg.daemonUrl}${path}`;
-  try {
-    const fetchFn = getPrivilegedFetch();
-    const opts = {
-      method,
-      headers: { "Content-Type": "application/json" }
-    };
-    if (payload !== null) {
-      opts.body = JSON.stringify(payload);
-    }
-    const resp = await fetchFn(url, opts);
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok) {
-      throw new Error(data.error || `HTTP ${resp.status}`);
-    }
-    return data;
-  } catch (err) {
-    if (String(err).includes("NetworkError") || String(err).includes("Failed to fetch")) {
-      _daemonProbeCache.available = false;
-      _daemonProbeCache.checkedAt = Date.now();
-      if (cfg.mode === "auto" && hasAnyDirectProviderKey(cfg)) {
-        return await directBackendHandle(path, method, payload, cfg);
-      }
-      throw new Error("未连接到 Lector.app 本地服务，可在侧边栏「设置」改用直连 API");
-    }
-    throw err;
-  }
+  const cfg = loadBackendConfig();
+  return await directBackendHandle(path, method, payload, cfg);
 }
 
 // MARK: - Math Typography & Kinsoku (No Line-Start Punctuation) Renderer
@@ -1981,15 +2555,9 @@ class LectorReaderController {
     try {
       const saved = Zotero.Prefs.get(ASK_MODEL_PREF_KEY, true);
       if (saved && typeof saved === "string" && saved.trim()) {
-        let s = saved.trim();
-        // Auto-migrate legacy coupled agy model IDs like "gemini-4-hydrogen-low" -> "gemini-4-hydrogen"
-        for (const suf of ["-xhigh", "-high", "-medium", "-low"]) {
-          if (!s.startsWith("direct::") && s.endsWith(suf)) {
-            s = s.slice(0, -suf.length);
-            break;
-          }
-        }
-        return s;
+        const parsed = parseUnifiedModelKey(saved.trim());
+        if (parsed) return `${parsed.kind}::${parsed.sourceId}::${parsed.modelId}`;
+        return saved.trim();
       }
     } catch (_) {}
     return DEFAULT_ASK_MODELS[0].id;
@@ -2043,69 +2611,29 @@ class LectorReaderController {
     return meta.defaultEffort && efforts.includes(meta.defaultEffort) ? meta.defaultEffort : efforts[0];
   }
 
-  async loadAvailableModels() {
-    if (this.modelsLoaded) return;
+  async loadAvailableModels(forceCLIProbe = false) {
+    if (this.modelsLoaded && !forceCLIProbe) return;
     try {
-      const { mode, cfg } = await resolveActiveBackendMode(false);
-      const merged = [];
-      const seen = new Set();
-      let defaultModel = "";
-      let defaultEffort = "";
+      const cfg = loadBackendConfig();
+      await Promise.all([
+        detectCLIBinary("agy", cfg.cliSources?.agy?.binaryPath || "", forceCLIProbe),
+        detectCLIBinary("codex", cfg.cliSources?.codex?.binaryPath || "", forceCLIProbe)
+      ]);
+      const catalog = getUnifiedModelCatalog(cfg, false);
+      this.availableModels = catalog;
 
-      if (mode === "daemon") {
-        try {
-          const fetchFn = getPrivilegedFetch();
-          const resp = await fetchFn(`${cfg.daemonUrl}/api/models`, { method: "GET" });
-          const res = await resp.json().catch(() => ({}));
-          if (Array.isArray(res?.models)) {
-            defaultModel = res.defaultModel || "";
-            defaultEffort = res.defaultEffort || "";
-            for (const m of res.models) {
-              if (!m?.id || seen.has(m.id)) continue;
-              seen.add(m.id);
-              merged.push({
-                id: m.id,
-                name: m.name || m.id,
-                tag: m.tag || "",
-                provider: m.provider || "agy",
-                providerName: m.providerName || "Antigravity CLI",
-                efforts: Array.isArray(m.efforts) ? m.efforts : [],
-                defaultEffort: m.defaultEffort || "low",
-                effortMode: m.effortMode || "suffix"
-              });
-            }
-          }
-        } catch (_) {}
-      }
-
-      if (cfg.mode !== "daemon") {
-        const directModels = getDirectModelCatalog(cfg);
-        for (const dm of directModels) {
-          if (seen.has(dm.id)) continue;
-          seen.add(dm.id);
-          merged.push(dm);
-        }
-      }
-
-      if (merged.length > 0) {
-        this.availableModels = merged;
-        if (!this.availableModels.some((m) => m.id === this.selectedAskModel)) {
-          this.selectedAskModel = (defaultModel && this.availableModels.some((m) => m.id === defaultModel))
-            ? defaultModel
-            : this.availableModels[0].id;
+      if (catalog.length > 0) {
+        if (!catalog.some((m) => m.id === this.selectedAskModel)) {
+          this.selectedAskModel = catalog[0].id;
         }
         const activeMeta = this.getSelectedAskModelMeta();
         if (activeMeta?.efforts?.length && !activeMeta.efforts.includes(this.selectedAskEffort)) {
-          this.selectedAskEffort = defaultEffort && activeMeta.efforts.includes(defaultEffort)
-            ? defaultEffort
-            : (activeMeta.defaultEffort || activeMeta.efforts[0]);
+          this.selectedAskEffort = activeMeta.defaultEffort || activeMeta.efforts[0];
         }
-      } else if (cfg.mode === "direct") {
-        this.availableModels = [];
       }
 
       this.modelsLoaded = true;
-      if (this.askPanelEl && this.sidebarMode === "ask" && this.askTab === "current") {
+      if (this.askPanelEl && (this.sidebarMode === "ask" || this.sidebarMode === "settings")) {
         this.renderAskPanelContent(false);
       }
     } catch (_) {}
@@ -3322,6 +3850,7 @@ class LectorReaderController {
         .lector-model-catalog-row:hover { background: rgba(255, 255, 255, 0.07) !important; }
         .lector-model-catalog-row.checked { background: rgba(59, 130, 246, 0.14) !important; }
         .lector-select-input { background: #16181E !important; color: #F9FAFB !important; border-color: rgba(255, 255, 255, 0.16) !important; }
+        .lector-policy-note { background: rgba(255, 255, 255, 0.045) !important; border-color: rgba(255, 255, 255, 0.10) !important; color: #9CA3AF !important; }
         .lector-send-circle { background: #F9FAFB !important; color: #111827 !important; }
         .lector-send-circle:disabled { background: rgba(255, 255, 255, 0.14) !important; color: rgba(255, 255, 255, 0.35) !important; }
         .lector-ask-chip { background: rgba(255,255,255,0.07) !important; color: #D1D5DB !important; border-color: rgba(255,255,255,0.12) !important; }
@@ -4406,6 +4935,27 @@ class LectorReaderController {
       .lector-select-input:focus {
         border-color: rgba(37, 99, 235, 0.55);
       }
+      .lector-strat-grid {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 5px;
+      }
+      .lector-policy-note {
+        padding: 8px 10px;
+        border-radius: 8px;
+        background: rgba(15, 23, 42, 0.035);
+        border: 1px solid rgba(15, 23, 42, 0.09);
+        font-size: 11.5px;
+        line-height: 1.5;
+        color: #4B5563;
+      }
+      .lector-toggle-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        font-size: 12.5px;
+      }
       .lector-send-circle {
         width: 30px;
         height: 30px;
@@ -5004,16 +5554,120 @@ class LectorReaderController {
     this.updatePositionDisplay();
     this.persistCurrentProgress();
     this.drawNeutralSentenceHighlight(sent, true, forceScrollToCenter);
-    this.triggerBatchPrefetch(sentenceIdx + 1);
     if (this.askPanelEl && this.sidebarMode === "ask") this.renderAskPanelContent();
+
+    const cfg = loadBackendConfig();
+    const strategy = getEffectiveTranslationStrategy(cfg);
 
     const cached = this.chunkCache.get(sent.text);
     if (cached) {
       this.applyChunkResult(cached, sent);
+      if (strategy === "prefetch") {
+        this.triggerBatchPrefetch(sentenceIdx + 1);
+      }
       return;
     }
 
+    if (strategy === "page_batch") {
+      await this.fetchPageBatchAndRender(sentenceIdx, sent);
+      return;
+    }
+
+    if (strategy === "prefetch") {
+      this.triggerBatchPrefetch(sentenceIdx + 1);
+    }
     await this.fetchSingleAndRender(sent.text, this.activeParagraph, sent, false);
+  }
+
+  async fetchPageBatchAndRender(startIdx, sentenceObj) {
+    const targetSentence = sentenceObj.text;
+    const paperId = this.pdfPath || this.paperTitle || "default";
+
+    // 1. Hydrate from local persistent store first (0ms, zero LLM call if already cached on disk)
+    try {
+      const rec = await LocalPaperStore.load(paperId);
+      if (rec?.chunks && this.pageIndex?.sentences?.length) {
+        for (const s of this.pageIndex.sentences) {
+          const hit = rec.chunks[`v2::${s.text}`];
+          if (hit && hit.enChunks?.length && !this.chunkCache.has(s.text)) {
+            this.chunkCache.set(s.text, hit);
+          }
+        }
+      }
+    } catch (_) {}
+
+    const diskCached = this.chunkCache.get(targetSentence);
+    if (diskCached) {
+      if (this.activeSentenceText === targetSentence) {
+        this.applyChunkResult(diskCached, sentenceObj);
+      }
+      return;
+    }
+
+    // 2. Gather current sentence + up to 11 following uncached sentences on this page -> ONE batch call ("多量少次")
+    const batchSentences = [targetSentence];
+    const seen = new Set([targetSentence]);
+    if (this.pageIndex?.sentences?.length) {
+      for (let i = startIdx + 1; i < this.pageIndex.sentences.length && batchSentences.length < 12; i++) {
+        const st = this.pageIndex.sentences[i].text;
+        if (st && !seen.has(st) && !this.chunkCache.has(st) && !this.inflightPrefetch.has(st)) {
+          seen.add(st);
+          batchSentences.push(st);
+        }
+      }
+    }
+
+    for (const s of batchSentences) this.inflightPrefetch.add(s);
+
+    this.activeEnChunks = [];
+    this.activeZhOrder = [];
+    this.activePronounNote = null;
+    this.isLoadingCurrent = true;
+    this.currentErrorMsg = null;
+    this.renderTranslationOutput();
+
+    try {
+      if (batchSentences.length === 1) {
+        await this.fetchSingleAndRender(targetSentence, this.activeParagraph, sentenceObj, false);
+        return;
+      }
+
+      const res = await daemonRequest("/api/sentences/batch-chunks", "POST", {
+        pdfPath: this.pdfPath || "",
+        title: this.paperTitle || "",
+        sentences: batchSentences,
+        surroundingParagraph: this.activeParagraph || ""
+      });
+      const items = res?.items || [];
+      for (const item of items) {
+        if (item.sentence && item.enChunks?.length) {
+          this.chunkCache.set(item.sentence, {
+            enChunks: item.enChunks,
+            zhOrder: item.zhOrder || [],
+            pronounNote: item.pronounNote || null
+          });
+        }
+      }
+
+      const curHit = this.chunkCache.get(targetSentence);
+      if (curHit) {
+        if (this.activeSentenceText === targetSentence) {
+          this.isLoadingCurrent = false;
+          this.applyChunkResult(curHit, sentenceObj);
+        }
+      } else if (this.activeSentenceText === targetSentence) {
+        // Fallback if model omitted current sentence in batch output
+        await this.fetchSingleAndRender(targetSentence, this.activeParagraph, sentenceObj, false);
+      }
+    } catch (err) {
+      if (this.activeSentenceText === targetSentence) {
+        this.isLoadingCurrent = false;
+        this.currentErrorMsg = err.message;
+        this.renderTranslationOutput();
+      }
+    } finally {
+      for (const s of batchSentences) this.inflightPrefetch.delete(s);
+    }
   }
 
   async retranslateCurrent() {
@@ -5356,6 +6010,8 @@ class LectorReaderController {
   }
 
   triggerBatchPrefetch(startIdx) {
+    const cfg = loadBackendConfig();
+    if (getEffectiveTranslationStrategy(cfg) !== "prefetch") return;
     if (!this.pageIndex || !this.pageIndex.sentences.length) return;
     const toFetch = [];
     for (let i = startIdx; i < Math.min(startIdx + 3, this.pageIndex.sentences.length); i++) {
@@ -6677,7 +7333,7 @@ class LectorReaderController {
   buildSettingsSidebarView(rDoc, header) {
     const titleEl = rDoc.createElement("span");
     titleEl.className = "lector-header-title";
-    titleEl.textContent = "模型与连接";
+    titleEl.textContent = "模型与场景";
     const spacer = rDoc.createElement("span");
     spacer.style.marginLeft = "auto";
     header.append(titleEl, spacer);
@@ -6686,585 +7342,782 @@ class LectorReaderController {
     view.className = "lector-style-view";
 
     const cfg = loadBackendConfig();
-    let draft = Object.assign({}, cfg);
+    let draft = JSON.parse(JSON.stringify(cfg));
 
-    // 1. Mode Switcher Block
-    const modeBlock = rDoc.createElement("div");
-    modeBlock.className = "lector-style-block";
-
-    const modeHead = rDoc.createElement("div");
-    modeHead.className = "lector-style-heading";
-    const modeTitle = rDoc.createElement("span");
-    modeTitle.textContent = "连接模式";
-    const liveBadge = rDoc.createElement("span");
-    liveBadge.className = "lector-muted";
-    liveBadge.style.cssText = "font-weight:400;font-size:11.5px;";
-    liveBadge.textContent = "检测中";
-    modeHead.append(modeTitle, liveBadge);
-
-    resolveActiveBackendMode(true).then(({ mode }) => {
-      if (!liveBadge.isConnected) return;
-      if (mode === "daemon") {
-        liveBadge.textContent = "本地 Lector.app 已连接";
-        liveBadge.style.color = "#059669";
-      } else if (hasAnyDirectProviderKey(draft)) {
-        liveBadge.textContent = "直连 API 就绪";
-        liveBadge.style.color = "#059669";
-      } else {
-        liveBadge.textContent = "未配置 API Key";
-        liveBadge.style.color = "#D97706";
-      }
-    });
-
-    const modeGrid = rDoc.createElement("div");
-    modeGrid.className = "lector-tpl-grid";
-    const modeDefs = [
-      { id: "auto", label: "自动", tip: "优先连接本机 Lector.app，否则使用直连 API" },
-      { id: "direct", label: "直连 API", tip: "单插件独立运行，支持 macOS / Windows / Linux" },
-      { id: "daemon", label: "本地服务", tip: "仅连接本机 Lector.app（如 agy CLI）" }
-    ];
-    for (const m of modeDefs) {
-      const btn = rDoc.createElement("button");
-      btn.className = draft.mode === m.id ? "lector-tpl-btn active" : "lector-tpl-btn";
-      btn.textContent = m.label;
-      btn.title = m.tip;
-      btn.onclick = () => {
-        draft.mode = m.id;
-        saveBackendConfig(draft);
-        this.modelsLoaded = false;
-        this.loadAvailableModels();
-        this.renderAskPanelContent(false);
-      };
-      modeGrid.appendChild(btn);
+    // Trigger background CLI probe once if not checked yet so status dots stay accurate
+    if (!_cliDetectCache.agy.checked || !_cliDetectCache.codex.checked) {
+      this.loadAvailableModels(false);
     }
 
-    const modeDesc = rDoc.createElement("div");
-    modeDesc.className = "lector-muted";
-    modeDesc.style.cssText = "font-size:11.5px;line-height:1.5;";
-    modeDesc.textContent =
-      draft.mode === "direct"
-        ? "单插件全平台直连 OpenAI 兼容接口，数据缓存于 Zotero 数据目录。"
-        : draft.mode === "daemon"
-          ? "连接本机 Lector.app 后台服务，支持 agy CLI 与本地 SQLite。"
-          : "自动优先使用本机 Lector.app，未启动时无缝回落到下方直连 API。";
+    const makeField = (labelText, controlEl) => {
+      const g = rDoc.createElement("div");
+      g.className = "lector-field-group";
+      const l = rDoc.createElement("label");
+      l.className = "lector-field-label";
+      l.textContent = labelText;
+      g.append(l, controlEl);
+      return g;
+    };
 
-    modeBlock.append(modeHead, modeGrid, modeDesc);
-    view.appendChild(modeBlock);
+    const buildGroupedModelSelect = (catalog, selectedVal, includeFollowOption = false) => {
+      const sel = rDoc.createElement("select");
+      sel.className = "lector-select-input";
 
-    // 2. Multi-Provider & Model Management Block
-    if (draft.mode !== "daemon") {
-      const apiBlock = rDoc.createElement("div");
-      apiBlock.className = "lector-style-block";
-
-      const apiHead = rDoc.createElement("div");
-      apiHead.className = "lector-style-heading";
-      apiHead.innerHTML = `<span>服务商与模型管理</span><span class="lector-muted" style="font-weight:400;font-size:11px;">独立保存</span>`;
-      apiBlock.appendChild(apiHead);
-
-      // Provider tabs row (+ Add custom provider)
-      const providerRow = rDoc.createElement("div");
-      providerRow.className = "lector-preset-row";
-
-      for (const p of draft.providers) {
-        const pb = rDoc.createElement("button");
-        pb.className = draft.activeProviderId === p.id && !this.settingsAddingProvider
-          ? "lector-ann-filter-pill active"
-          : "lector-ann-filter-pill";
-        if (p.apiKey && p.apiKey.trim()) {
-          const dot = rDoc.createElement("span");
-          dot.className = "lector-provider-dot";
-          pb.appendChild(dot);
-        }
-        const label = rDoc.createElement("span");
-        label.textContent = p.name;
-        pb.appendChild(label);
-        pb.onclick = () => {
-          draft.activeProviderId = p.id;
-          this.settingsAddingProvider = false;
-          this.settingsKeyVisible = false;
-          this.settingsModelSearch = "";
-          this.settingsProviderStatus = "";
-          saveBackendConfig(draft);
-          this.renderAskPanelContent(false);
-        };
-        providerRow.appendChild(pb);
+      if (includeFollowOption) {
+        const fOpt = rDoc.createElement("option");
+        fOpt.value = "follow_translation";
+        fOpt.textContent = "跟随翻译模型";
+        if (!selectedVal || selectedVal === "follow_translation") fOpt.selected = true;
+        sel.appendChild(fOpt);
       }
 
-      const addProvBtn = rDoc.createElement("button");
-      addProvBtn.className = this.settingsAddingProvider ? "lector-ann-filter-pill active" : "lector-ann-filter-pill";
-      addProvBtn.textContent = "+ 添加";
-      addProvBtn.onclick = () => {
-        this.settingsAddingProvider = !this.settingsAddingProvider;
-        this.settingsProviderStatus = "";
+      if (!catalog.length) {
+        const emptyOpt = rDoc.createElement("option");
+        emptyOpt.value = "";
+        emptyOpt.textContent = "请先在下方启用任一模型来源";
+        sel.appendChild(emptyOpt);
+        return sel;
+      }
+
+      const byGroup = new Map();
+      for (const item of catalog) {
+        const gName = item.providerName || "其他";
+        if (!byGroup.has(gName)) byGroup.set(gName, []);
+        byGroup.get(gName).push(item);
+      }
+      for (const [gName, items] of byGroup.entries()) {
+        const grp = rDoc.createElement("optgroup");
+        grp.label = gName;
+        for (const it of items) {
+          const opt = rDoc.createElement("option");
+          opt.value = it.id;
+          opt.textContent = it.name;
+          if (it.id === selectedVal) opt.selected = true;
+          grp.appendChild(opt);
+        }
+        sel.appendChild(grp);
+      }
+      return sel;
+    };
+
+    const readyCatalog = getUnifiedModelCatalog(draft, false);
+
+    // 1. Scene Assignment & Request Strategy Block
+    const sceneBlock = rDoc.createElement("div");
+    sceneBlock.className = "lector-style-block";
+
+    const sceneHead = rDoc.createElement("div");
+    sceneHead.className = "lector-style-heading";
+    const sTitle = rDoc.createElement("span");
+    sTitle.textContent = "场景模型与请求策略";
+    const sCount = rDoc.createElement("span");
+    sCount.className = "lector-muted";
+    sCount.style.cssText = "font-weight:400;font-size:11px;";
+    sCount.textContent = readyCatalog.length > 0 ? `${readyCatalog.length} 个模型就绪` : "待配置来源";
+    sceneHead.append(sTitle, sCount);
+    sceneBlock.appendChild(sceneHead);
+
+    const effectiveTransKey =
+      draft.scenes.translation && readyCatalog.some((m) => m.id === draft.scenes.translation)
+        ? draft.scenes.translation
+        : (readyCatalog[0]?.id || "");
+    const transSelect = buildGroupedModelSelect(readyCatalog, effectiveTransKey, false);
+    transSelect.onchange = () => {
+      draft.scenes.translation = transSelect.value;
+      saveBackendConfig(draft);
+      this.renderAskPanelContent(false);
+    };
+
+    const classifySelect = buildGroupedModelSelect(readyCatalog, draft.scenes.classify || "follow_translation", true);
+    classifySelect.onchange = () => {
+      draft.scenes.classify = classifySelect.value || "follow_translation";
+      saveBackendConfig(draft);
+    };
+
+    sceneBlock.append(
+      makeField("逐句翻译与术语", transSelect),
+      makeField("注释归类", classifySelect)
+    );
+
+    // Tunable translation request strategy
+    const stratGroup = rDoc.createElement("div");
+    stratGroup.className = "lector-field-group";
+    const stratHead = rDoc.createElement("div");
+    stratHead.style.cssText = "display:flex;align-items:center;justify-content:space-between;";
+    const stratLbl = rDoc.createElement("span");
+    stratLbl.className = "lector-field-label";
+    stratLbl.textContent = "翻译请求策略";
+    const effectiveStrat = getEffectiveTranslationStrategy(draft);
+    const stratBadge = rDoc.createElement("span");
+    stratBadge.className = "lector-muted";
+    stratBadge.style.fontSize = "11px";
+    const effStratObj = TRANSLATION_STRATEGIES.find((x) => x.id === effectiveStrat);
+    stratBadge.textContent = draft.translationStrategy === "auto" ? `当前：${effStratObj?.label || ""}` : "";
+    stratHead.append(stratLbl, stratBadge);
+
+    const stratGrid = rDoc.createElement("div");
+    stratGrid.className = "lector-strat-grid";
+    for (const st of TRANSLATION_STRATEGIES) {
+      const sb = rDoc.createElement("button");
+      sb.className = draft.translationStrategy === st.id ? "lector-tpl-btn active" : "lector-tpl-btn";
+      sb.style.cssText = "padding:6px 3px;font-size:11.5px;";
+      sb.textContent = st.label;
+      sb.title = st.desc;
+      sb.onclick = () => {
+        draft.translationStrategy = st.id;
+        saveBackendConfig(draft);
         this.renderAskPanelContent(false);
       };
-      providerRow.appendChild(addProvBtn);
-      apiBlock.appendChild(providerRow);
+      stratGrid.appendChild(sb);
+    }
 
-      const makeField = (labelText, controlEl) => {
-        const g = rDoc.createElement("div");
-        g.className = "lector-field-group";
-        const l = rDoc.createElement("label");
-        l.className = "lector-field-label";
-        l.textContent = labelText;
-        g.append(l, controlEl);
-        return g;
+    const activeStratObj = TRANSLATION_STRATEGIES.find((x) => x.id === draft.translationStrategy) || TRANSLATION_STRATEGIES[0];
+    const stratHint = rDoc.createElement("div");
+    stratHint.className = "lector-muted";
+    stratHint.style.cssText = "font-size:11px;line-height:1.45;";
+    stratHint.textContent = activeStratObj.desc;
+
+    stratGroup.append(stratHead, stratGrid, stratHint);
+    sceneBlock.appendChild(stratGroup);
+    view.appendChild(sceneBlock);
+
+    // 2. Equalized Model Sources Block (CLI Sources + API Providers on equal footing)
+    const srcBlock = rDoc.createElement("div");
+    srcBlock.className = "lector-style-block";
+
+    const srcHead = rDoc.createElement("div");
+    srcHead.className = "lector-style-heading";
+    srcHead.innerHTML = `<span>模型来源</span><span class="lector-muted" style="font-weight:400;font-size:11px;">本机 CLI 与 API 平权导入</span>`;
+    srcBlock.appendChild(srcHead);
+
+    const sourceRow = rDoc.createElement("div");
+    sourceRow.className = "lector-preset-row";
+
+    // CLI source pills (Antigravity CLI, Codex CLI)
+    for (const cliId of ["agy", "codex"]) {
+      const def = BUILTIN_CLI_SOURCES[cliId];
+      const cliSrc = draft.cliSources[cliId];
+      const snap = getCLIDetectSnapshot(cliId);
+      const isReady = !!(cliSrc.enabled && snap.found);
+
+      const pb = rDoc.createElement("button");
+      pb.className = draft.activeSourceId === cliId && !this.settingsAddingProvider
+        ? "lector-ann-filter-pill active"
+        : "lector-ann-filter-pill";
+      if (isReady) {
+        const dot = rDoc.createElement("span");
+        dot.className = "lector-provider-dot";
+        pb.appendChild(dot);
+      }
+      const lbl = rDoc.createElement("span");
+      lbl.textContent = def.shortName;
+      pb.appendChild(lbl);
+      pb.onclick = () => {
+        draft.activeSourceId = cliId;
+        this.settingsAddingProvider = false;
+        this.settingsProviderStatus = "";
+        saveBackendConfig(draft);
+        this.renderAskPanelContent(false);
+      };
+      sourceRow.appendChild(pb);
+    }
+
+    // API provider pills
+    for (const p of draft.providers) {
+      const pb = rDoc.createElement("button");
+      pb.className = draft.activeSourceId === p.id && !this.settingsAddingProvider
+        ? "lector-ann-filter-pill active"
+        : "lector-ann-filter-pill";
+      if (p.apiKey && p.apiKey.trim()) {
+        const dot = rDoc.createElement("span");
+        dot.className = "lector-provider-dot";
+        pb.appendChild(dot);
+      }
+      const lbl = rDoc.createElement("span");
+      lbl.textContent = p.name;
+      pb.appendChild(lbl);
+      pb.onclick = () => {
+        draft.activeSourceId = p.id;
+        this.settingsAddingProvider = false;
+        this.settingsKeyVisible = false;
+        this.settingsModelSearch = "";
+        this.settingsProviderStatus = "";
+        saveBackendConfig(draft);
+        this.renderAskPanelContent(false);
+      };
+      sourceRow.appendChild(pb);
+    }
+
+    const addProvBtn = rDoc.createElement("button");
+    addProvBtn.className = this.settingsAddingProvider ? "lector-ann-filter-pill active" : "lector-ann-filter-pill";
+    addProvBtn.textContent = "+ 添加";
+    addProvBtn.onclick = () => {
+      this.settingsAddingProvider = !this.settingsAddingProvider;
+      this.settingsProviderStatus = "";
+      this.renderAskPanelContent(false);
+    };
+    sourceRow.appendChild(addProvBtn);
+    srcBlock.appendChild(sourceRow);
+
+    if (this.settingsAddingProvider) {
+      const nameInput = rDoc.createElement("input");
+      nameInput.className = "lector-field-input";
+      nameInput.placeholder = "服务商名称";
+
+      const urlInput = rDoc.createElement("input");
+      urlInput.className = "lector-field-input";
+      urlInput.placeholder = "接口地址";
+
+      const createRow = rDoc.createElement("div");
+      createRow.style.cssText = "display:flex;gap:8px;align-items:center;";
+
+      const confirmAdd = rDoc.createElement("button");
+      confirmAdd.className = "lector-btn lector-btn-primary";
+      confirmAdd.style.cssText = "padding:5px 12px;font-size:12px;";
+      confirmAdd.textContent = "创建";
+      confirmAdd.onclick = () => {
+        const n = nameInput.value.trim();
+        const u = urlInput.value.trim();
+        if (!n) return;
+        const newId = `custom_${Date.now()}`;
+        draft.providers.push({
+          id: newId,
+          name: n,
+          baseUrl: u,
+          apiKey: "",
+          enabledModels: [],
+          fetchedModels: [],
+          isBuiltin: false
+        });
+        draft.activeSourceId = newId;
+        this.settingsAddingProvider = false;
+        this.settingsProviderStatus = "";
+        saveBackendConfig(draft);
+        this.renderAskPanelContent(false);
       };
 
-      if (this.settingsAddingProvider) {
-        const nameInput = rDoc.createElement("input");
-        nameInput.className = "lector-field-input";
-        nameInput.placeholder = "服务商名称";
+      const cancelAdd = rDoc.createElement("button");
+      cancelAdd.className = "lector-btn";
+      cancelAdd.style.cssText = "padding:5px 10px;font-size:12px;";
+      cancelAdd.textContent = "取消";
+      cancelAdd.onclick = () => {
+        this.settingsAddingProvider = false;
+        this.renderAskPanelContent(false);
+      };
 
-        const urlInput = rDoc.createElement("input");
-        urlInput.className = "lector-field-input";
-        urlInput.placeholder = "接口地址";
+      createRow.append(confirmAdd, cancelAdd);
+      srcBlock.append(makeField("名称", nameInput), makeField("Base URL", urlInput), createRow);
+    } else if (draft.activeSourceId === "agy" || draft.activeSourceId === "codex") {
+      // CLI Source Detail Card
+      const cliId = draft.activeSourceId;
+      const def = BUILTIN_CLI_SOURCES[cliId];
+      const cliSrc = draft.cliSources[cliId];
+      const snap = getCLIDetectSnapshot(cliId);
 
-        const createRow = rDoc.createElement("div");
-        createRow.style.cssText = "display:flex;gap:8px;align-items:center;";
+      // Policy & Scope Notice
+      const notice = rDoc.createElement("div");
+      notice.className = "lector-policy-note";
+      notice.textContent = def.policyNotice;
+      srcBlock.appendChild(notice);
 
-        const confirmAdd = rDoc.createElement("button");
-        confirmAdd.className = "lector-btn lector-btn-primary";
-        confirmAdd.style.cssText = "padding:5px 12px;font-size:12px;";
-        confirmAdd.textContent = "创建";
-        confirmAdd.onclick = () => {
-          const n = nameInput.value.trim();
-          const u = urlInput.value.trim();
-          if (!n) return;
-          const newId = `custom_${Date.now()}`;
-          draft.providers.push({
-            id: newId,
-            name: n,
-            baseUrl: u,
-            apiKey: "",
-            enabledModels: [],
-            fetchedModels: [],
-            isBuiltin: false
-          });
-          draft.activeProviderId = newId;
-          this.settingsAddingProvider = false;
-          this.settingsProviderStatus = "";
-          saveBackendConfig(draft);
-          this.renderAskPanelContent(false);
-        };
+      // Enable toggle + detected status
+      const toggleRow = rDoc.createElement("div");
+      toggleRow.className = "lector-toggle-row";
+      const leftToggle = rDoc.createElement("label");
+      leftToggle.style.cssText = "display:inline-flex;align-items:center;gap:7px;cursor:pointer;font-weight:500;";
+      const chk = rDoc.createElement("input");
+      chk.type = "checkbox";
+      chk.checked = !!cliSrc.enabled;
+      chk.onchange = () => {
+        cliSrc.enabled = chk.checked;
+        saveBackendConfig(draft);
+        this.modelsLoaded = false;
+        this.loadAvailableModels(true);
+      };
+      const chkTxt = rDoc.createElement("span");
+      chkTxt.textContent = `启用 ${def.name}`;
+      leftToggle.append(chk, chkTxt);
 
-        const cancelAdd = rDoc.createElement("button");
-        cancelAdd.className = "lector-btn";
-        cancelAdd.style.cssText = "padding:5px 10px;font-size:12px;";
-        cancelAdd.textContent = "取消";
-        cancelAdd.onclick = () => {
-          this.settingsAddingProvider = false;
-          this.renderAskPanelContent(false);
-        };
+      const stateTag = rDoc.createElement("span");
+      stateTag.style.cssText = `font-size:11.5px;color:${snap.found ? "#059669" : "#9CA3AF"};`;
+      stateTag.textContent = snap.found ? "已检测到本机命令" : (snap.checked ? "未检测到命令" : "检测中");
+      toggleRow.append(leftToggle, stateTag);
+      srcBlock.appendChild(toggleRow);
 
-        createRow.append(confirmAdd, cancelAdd);
-        apiBlock.append(
-          makeField("名称", nameInput),
-          makeField("Base URL", urlInput),
-          createRow
-        );
-      } else {
-        const curProvider = getProviderById(draft, draft.activeProviderId) || draft.providers[0];
+      // Executable path
+      const pathInput = rDoc.createElement("input");
+      pathInput.className = "lector-field-input";
+      pathInput.placeholder = "留空自动检测";
+      pathInput.value = cliSrc.binaryPath || "";
+      pathInput.onchange = () => {
+        cliSrc.binaryPath = pathInput.value.trim();
+        saveBackendConfig(draft);
+        this.modelsLoaded = false;
+        this.loadAvailableModels(true);
+      };
+      srcBlock.appendChild(makeField(snap.path ? `命令路径（当前：${snap.path}）` : "命令路径", pathInput));
 
-        if (!curProvider.isBuiltin) {
-          const customHead = rDoc.createElement("div");
-          customHead.style.cssText = "display:flex;align-items:center;justify-content:space-between;";
-          const cn = rDoc.createElement("span");
-          cn.style.cssText = "font-size:12px;font-weight:600;";
-          cn.textContent = curProvider.name;
-          const delProvBtn = rDoc.createElement("button");
-          delProvBtn.className = "lector-btn";
-          delProvBtn.style.cssText = "padding:2px 7px;font-size:11px;color:#DC2626;";
-          delProvBtn.textContent = "删除";
-          delProvBtn.onclick = () => {
-            draft.providers = draft.providers.filter((x) => x.id !== curProvider.id);
-            draft.activeProviderId = draft.providers[0]?.id || "deepseek";
-            saveBackendConfig(draft);
-            this.modelsLoaded = false;
-            this.loadAvailableModels();
-            this.renderAskPanelContent(false);
-          };
-          customHead.append(cn, delProvBtn);
-          apiBlock.appendChild(customHead);
-        }
+      // Action buttons: 检测环境 / 测试连接 / 刷新模型 (for agy)
+      const actRow = rDoc.createElement("div");
+      actRow.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;align-items:center;";
 
-        // API Key with show/hide toggle
-        const keyWrap = rDoc.createElement("div");
-        keyWrap.className = "lector-input-with-btn";
-        const apiKeyInput = rDoc.createElement("input");
-        apiKeyInput.className = "lector-field-input";
-        apiKeyInput.type = this.settingsKeyVisible ? "text" : "password";
-        apiKeyInput.placeholder = "粘贴 API Key";
-        apiKeyInput.value = curProvider.apiKey || "";
+      const detectBtn = rDoc.createElement("button");
+      detectBtn.className = "lector-btn";
+      detectBtn.style.cssText = "padding:5px 10px;font-size:12px;";
+      detectBtn.textContent = "检测环境";
+      detectBtn.onclick = async () => {
+        cliSrc.binaryPath = pathInput.value.trim();
+        saveBackendConfig(draft);
+        const res = await detectCLIBinary(cliId, cliSrc.binaryPath, true);
+        this.settingsProviderStatus = res.found
+          ? `检测到可执行文件：${res.path}`
+          : `未找到 ${def.binaryName}，请确认已安装或手动填入路径`;
+        this.modelsLoaded = false;
+        await this.loadAvailableModels(false);
+        this.renderAskPanelContent(false);
+      };
+      actRow.appendChild(detectBtn);
 
-        const eyeBtn = rDoc.createElement("button");
-        eyeBtn.className = "lector-btn";
-        eyeBtn.style.cssText = "padding:5px 7px;flex-shrink:0;";
-        eyeBtn.title = this.settingsKeyVisible ? "隐藏" : "显示";
-        eyeBtn.innerHTML = this.settingsKeyVisible
-          ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`
-          : `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
-        eyeBtn.onclick = () => {
-          curProvider.apiKey = apiKeyInput.value.trim();
-          saveBackendConfig(draft);
-          this.settingsKeyVisible = !this.settingsKeyVisible;
-          this.renderAskPanelContent(false);
-        };
-        keyWrap.append(apiKeyInput, eyeBtn);
-
-        const baseUrlInput = rDoc.createElement("input");
-        baseUrlInput.className = "lector-field-input";
-        baseUrlInput.placeholder = "接口地址";
-        baseUrlInput.value = curProvider.baseUrl || "";
-
-        const commitProviderInputs = () => {
-          curProvider.apiKey = apiKeyInput.value.trim();
-          curProvider.baseUrl = baseUrlInput.value.trim();
-          saveBackendConfig(draft);
-          this.modelsLoaded = false;
-          this.loadAvailableModels();
-        };
-
-        apiKeyInput.onchange = () => commitProviderInputs();
-        baseUrlInput.onchange = () => commitProviderInputs();
-
-        // Action row: 获取模型 / 测试连接 / 保存
-        const actRow = rDoc.createElement("div");
-        actRow.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;align-items:center;";
-
-        const fetchModelsBtn = rDoc.createElement("button");
-        fetchModelsBtn.className = "lector-btn lector-btn-primary";
-        fetchModelsBtn.style.cssText = "padding:5px 10px;font-size:12px;";
-        fetchModelsBtn.disabled = this.settingsFetchingModels;
+      if (cliId === "agy") {
+        const refreshModelsBtn = rDoc.createElement("button");
+        refreshModelsBtn.className = "lector-btn";
+        refreshModelsBtn.style.cssText = "padding:5px 10px;font-size:12px;";
+        refreshModelsBtn.disabled = this.settingsFetchingModels;
         if (this.settingsFetchingModels) {
-          fetchModelsBtn.appendChild(this.buildButtonSpinner(rDoc));
+          refreshModelsBtn.appendChild(this.buildButtonSpinner(rDoc));
         } else {
-          fetchModelsBtn.textContent = "获取模型";
+          refreshModelsBtn.textContent = "拉取模型";
         }
-        fetchModelsBtn.onclick = async () => {
-          commitProviderInputs();
+        refreshModelsBtn.onclick = async () => {
+          cliSrc.binaryPath = pathInput.value.trim();
+          saveBackendConfig(draft);
           this.settingsFetchingModels = true;
-          this.settingsProviderStatus = "正在从接口拉取模型列表";
+          this.settingsProviderStatus = "正在执行 agy models";
           this.renderAskPanelContent(false);
           try {
-            const ids = await fetchProviderModelsFromAPI(curProvider);
-            curProvider.fetchedModels = ids;
-            saveBackendConfig(draft);
-            this.settingsProviderStatus = ids.length
-              ? `已获取 ${ids.length} 个模型，可在下方勾选启用`
-              : "接口返回为空，可手动添加模型名";
+            const fams = await fetchAgyModelsFromCLI(cliSrc);
+            if (fams.length) {
+              cliSrc.enabledModels = fams;
+              saveBackendConfig(draft);
+              this.modelsLoaded = false;
+              await this.loadAvailableModels(false);
+              this.settingsProviderStatus = `已同步 ${fams.length} 个模型族`;
+            } else {
+              this.settingsProviderStatus = "未解析到可用模型";
+            }
           } catch (err) {
-            this.settingsProviderStatus = err.message || "获取模型失败";
+            this.settingsProviderStatus = `拉取失败：${err.message || "未知错误"}`;
           } finally {
             this.settingsFetchingModels = false;
             this.renderAskPanelContent(false);
           }
         };
-
-        const testBtn = rDoc.createElement("button");
-        testBtn.className = "lector-btn";
-        testBtn.style.cssText = "padding:5px 10px;font-size:12px;";
-        testBtn.disabled = this.settingsTestingProvider;
-        if (this.settingsTestingProvider) {
-          testBtn.appendChild(this.buildButtonSpinner(rDoc));
-        } else {
-          testBtn.textContent = "测试连接";
-        }
-        testBtn.onclick = async () => {
-          commitProviderInputs();
-          this.settingsTestingProvider = true;
-          this.settingsProviderStatus = "正在测试连接";
-          this.renderAskPanelContent(false);
-          try {
-            const testModel = curProvider.enabledModels[0] || curProvider.fetchedModels[0] || "";
-            const reply = await callDirectChatCompletion(curProvider, "Reply with OK only.", "Ping", testModel);
-            this.settingsProviderStatus = `连接成功：${reply.slice(0, 28)}`;
-          } catch (err) {
-            this.settingsProviderStatus = err.message || "连接失败";
-          } finally {
-            this.settingsTestingProvider = false;
-            this.renderAskPanelContent(false);
-          }
-        };
-
-        const saveBtn = rDoc.createElement("button");
-        saveBtn.className = "lector-btn";
-        saveBtn.style.cssText = "padding:5px 10px;font-size:12px;";
-        saveBtn.textContent = "保存";
-        saveBtn.onclick = () => {
-          commitProviderInputs();
-          this.settingsProviderStatus = `已保存 ${curProvider.name} 配置`;
-          if (this.currentErrorMsg) {
-            this.currentErrorMsg = null;
-            this.retranslateCurrent();
-          }
-          this.renderAskPanelContent(false);
-        };
-
-        actRow.append(fetchModelsBtn, testBtn, saveBtn);
-
-        apiBlock.append(
-          makeField("API Key", keyWrap),
-          makeField("Base URL", baseUrlInput),
-          actRow
-        );
-
-        if (this.settingsProviderStatus) {
-          const sLine = rDoc.createElement("div");
-          const isErr = /失败|未配置|请先/.test(this.settingsProviderStatus);
-          const isOk = /成功|已获取|已保存/.test(this.settingsProviderStatus);
-          sLine.style.cssText = `font-size:11.5px;line-height:1.45;color:${isErr ? "#DC2626" : isOk ? "#059669" : "inherit"};`;
-          sLine.textContent = this.settingsProviderStatus;
-          apiBlock.appendChild(sLine);
-        }
-
-        // Enabled models chips for this provider
-        const enabledGroup = rDoc.createElement("div");
-        enabledGroup.className = "lector-field-group";
-        const enabledHead = rDoc.createElement("div");
-        enabledHead.style.cssText = "display:flex;align-items:center;justify-content:space-between;";
-        const enabledLabel = rDoc.createElement("span");
-        enabledLabel.className = "lector-field-label";
-        enabledLabel.textContent = `已启用模型 (${curProvider.enabledModels.length})`;
-        enabledHead.appendChild(enabledLabel);
-        enabledGroup.appendChild(enabledHead);
-
-        const chipRow = rDoc.createElement("div");
-        chipRow.className = "lector-tag-row";
-        if (!curProvider.enabledModels.length) {
-          const noneTxt = rDoc.createElement("span");
-          noneTxt.className = "lector-muted";
-          noneTxt.style.fontSize = "11.5px";
-          noneTxt.textContent = "暂未启用模型，点击「获取模型」或在下方手动添加";
-          chipRow.appendChild(noneTxt);
-        } else {
-          for (const mId of curProvider.enabledModels) {
-            const chip = rDoc.createElement("span");
-            chip.className = "lector-tag-chip";
-            const t = rDoc.createElement("span");
-            t.textContent = mId;
-            const del = rDoc.createElement("button");
-            del.className = "lector-tag-del";
-            del.textContent = "×";
-            del.title = "停用此模型";
-            del.onclick = () => {
-              curProvider.enabledModels = curProvider.enabledModels.filter((x) => x !== mId);
-              saveBackendConfig(draft);
-              this.modelsLoaded = false;
-              this.loadAvailableModels();
-              this.renderAskPanelContent(false);
-            };
-            chip.append(t, del);
-            chipRow.appendChild(chip);
-          }
-        }
-        enabledGroup.appendChild(chipRow);
-
-        // Manual add fallback
-        const manualWrap = rDoc.createElement("div");
-        manualWrap.className = "lector-input-with-btn";
-        manualWrap.style.marginTop = "4px";
-        const manualInput = rDoc.createElement("input");
-        manualInput.className = "lector-field-input";
-        manualInput.placeholder = "手动添加模型";
-        const manualBtn = rDoc.createElement("button");
-        manualBtn.className = "lector-btn";
-        manualBtn.style.cssText = "padding:5px 9px;flex-shrink:0;";
-        manualBtn.textContent = "添加";
-        const doManualAdd = () => {
-          const val = manualInput.value.trim();
-          if (!val) return;
-          if (!curProvider.enabledModels.includes(val)) {
-            curProvider.enabledModels.push(val);
-            saveBackendConfig(draft);
-            this.modelsLoaded = false;
-            this.loadAvailableModels();
-            this.renderAskPanelContent(false);
-          }
-        };
-        manualBtn.onclick = doManualAdd;
-        manualInput.onkeydown = (ev) => {
-          if (ev.key === "Enter") {
-            ev.preventDefault();
-            doManualAdd();
-          }
-        };
-        manualWrap.append(manualInput, manualBtn);
-        enabledGroup.appendChild(manualWrap);
-        apiBlock.appendChild(enabledGroup);
-
-        // Fetched models searchable checklist
-        if (curProvider.fetchedModels.length > 0) {
-          const catGroup = rDoc.createElement("div");
-          catGroup.className = "lector-field-group";
-
-          const catHead = rDoc.createElement("div");
-          catHead.style.cssText = "display:flex;align-items:center;justify-content:space-between;";
-          const catLabel = rDoc.createElement("span");
-          catLabel.className = "lector-field-label";
-          catLabel.textContent = `接口可用模型 (${curProvider.fetchedModels.length})`;
-          catHead.appendChild(catLabel);
-          catGroup.appendChild(catHead);
-
-          const searchInput = rDoc.createElement("input");
-          searchInput.className = "lector-field-input";
-          searchInput.placeholder = "搜索模型";
-          searchInput.value = this.settingsModelSearch || "";
-
-          const listBox = rDoc.createElement("div");
-          listBox.className = "lector-model-catalog-list";
-
-          const renderCatalogRows = () => {
-            listBox.innerHTML = "";
-            const kw = (this.settingsModelSearch || "").trim().toLowerCase();
-            const filtered = kw
-              ? curProvider.fetchedModels.filter((m) => m.toLowerCase().includes(kw))
-              : curProvider.fetchedModels;
-
-            if (!filtered.length) {
-              const empty = rDoc.createElement("div");
-              empty.className = "lector-muted";
-              empty.style.cssText = "padding:10px;text-align:center;font-size:11.5px;";
-              empty.textContent = "无匹配模型";
-              listBox.appendChild(empty);
-              return;
-            }
-
-            const maxRender = Math.min(filtered.length, 120);
-            for (let i = 0; i < maxRender; i++) {
-              const mId = filtered[i];
-              const isChecked = curProvider.enabledModels.includes(mId);
-              const row = rDoc.createElement("button");
-              row.className = isChecked ? "lector-model-catalog-row checked" : "lector-model-catalog-row";
-
-              const box = rDoc.createElement("span");
-              box.className = isChecked ? "lector-check-box checked" : "lector-check-box";
-              if (isChecked) {
-                box.innerHTML = `<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5L6.5 11.5L12.5 4.5"/></svg>`;
-              }
-
-              const nameEl = rDoc.createElement("span");
-              nameEl.style.cssText = "flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
-              nameEl.title = mId;
-              nameEl.textContent = mId;
-
-              row.append(box, nameEl);
-              row.onclick = () => {
-                if (curProvider.enabledModels.includes(mId)) {
-                  curProvider.enabledModels = curProvider.enabledModels.filter((x) => x !== mId);
-                } else {
-                  curProvider.enabledModels.push(mId);
-                }
-                saveBackendConfig(draft);
-                this.modelsLoaded = false;
-                this.loadAvailableModels();
-                this.renderAskPanelContent(false);
-              };
-              listBox.appendChild(row);
-            }
-
-            if (filtered.length > maxRender) {
-              const more = rDoc.createElement("div");
-              more.className = "lector-muted";
-              more.style.cssText = "padding:6px;text-align:center;font-size:11px;";
-              more.textContent = `仅展示前 ${maxRender} 项，请用关键词筛选`;
-              listBox.appendChild(more);
-            }
-          };
-
-          searchInput.oninput = () => {
-            this.settingsModelSearch = searchInput.value;
-            renderCatalogRows();
-          };
-
-          renderCatalogRows();
-          catGroup.append(searchInput, listBox);
-          apiBlock.appendChild(catGroup);
-        }
+        actRow.appendChild(refreshModelsBtn);
       }
 
-      // Default translation model selector across all configured direct providers
-      const directCatalog = getDirectModelCatalog(draft);
-      if (directCatalog.length > 0) {
-        const transSelect = rDoc.createElement("select");
-        transSelect.className = "lector-select-input";
-        const curSpec = getActiveDirectTranslationSpec(draft);
-        const curKey = curSpec ? `direct::${curSpec.provider.id}::${curSpec.modelId}` : directCatalog[0].id;
-
-        const byProv = new Map();
-        for (const item of directCatalog) {
-          if (!byProv.has(item.providerName)) byProv.set(item.providerName, []);
-          byProv.get(item.providerName).push(item);
-        }
-        for (const [pName, items] of byProv.entries()) {
-          const grp = rDoc.createElement("optgroup");
-          grp.label = pName;
-          for (const it of items) {
-            const opt = rDoc.createElement("option");
-            opt.value = it.id;
-            opt.textContent = it.rawModelId;
-            if (it.id === curKey) opt.selected = true;
-            grp.appendChild(opt);
-          }
-          transSelect.appendChild(grp);
-        }
-        transSelect.onchange = () => {
-          const parsed = parseDirectModelKey(transSelect.value);
-          if (parsed) {
-            draft.translationTarget = parsed;
-            saveBackendConfig(draft);
-          }
-        };
-        apiBlock.appendChild(makeField("默认翻译模型（直连模式）", transSelect));
+      const testCliBtn = rDoc.createElement("button");
+      testCliBtn.className = "lector-btn lector-btn-primary";
+      testCliBtn.style.cssText = "padding:5px 10px;font-size:12px;";
+      testCliBtn.disabled = this.settingsTestingProvider;
+      if (this.settingsTestingProvider) {
+        testCliBtn.appendChild(this.buildButtonSpinner(rDoc));
+      } else {
+        testCliBtn.textContent = "测试调用";
       }
-
-      view.appendChild(apiBlock);
-    }
-
-    // 3. Local Daemon Block
-    if (draft.mode !== "direct") {
-      const daemonBlock = rDoc.createElement("div");
-      daemonBlock.className = "lector-style-block";
-
-      const dHead = rDoc.createElement("div");
-      dHead.className = "lector-style-heading";
-      dHead.innerHTML = `<span>本地 Lector.app 服务</span><span class="lector-muted" style="font-weight:400;font-size:11px;">macOS</span>`;
-
-      const daemonInput = rDoc.createElement("input");
-      daemonInput.className = "lector-field-input";
-      daemonInput.placeholder = "本地服务地址";
-      daemonInput.value = draft.daemonUrl;
-
-      const dStatus = rDoc.createElement("div");
-      dStatus.className = "lector-muted";
-      dStatus.style.fontSize = "12px";
-
-      const dRow = rDoc.createElement("div");
-      dRow.style.cssText = "display:flex;gap:8px;align-items:center;";
-      const probeBtn = rDoc.createElement("button");
-      probeBtn.className = "lector-btn";
-      probeBtn.style.cssText = "padding:5px 10px;font-size:12px;";
-      probeBtn.textContent = "检测本地服务";
-      probeBtn.onclick = async () => {
-        draft.daemonUrl = daemonInput.value.trim().replace(/\/+$/, "") || DAEMON_BASE;
+      testCliBtn.onclick = async () => {
+        cliSrc.binaryPath = pathInput.value.trim();
         saveBackendConfig(draft);
-        probeBtn.disabled = true;
-        const ok = await probeDaemonHealth(draft.daemonUrl, true);
-        probeBtn.disabled = false;
-        dStatus.style.color = ok ? "#059669" : "#D97706";
-        dStatus.textContent = ok ? "本地 Lector.app 运行正常" : "未检测到本机服务，可直接使用直连 API";
-        if (ok) {
+        this.settingsTestingProvider = true;
+        this.settingsProviderStatus = `正在测试 ${def.name}`;
+        this.renderAskPanelContent(false);
+        try {
+          const testModel = cliSrc.enabledModels[0] || def.defaultModels[0];
+          const reply = cliId === "agy"
+            ? await callAntigravityCLI(cliSrc, "Reply with OK only.", "Ping", testModel, "low")
+            : await callCodexCLI(cliSrc, "Reply with OK only.", "Ping", testModel, "low");
+          this.settingsProviderStatus = `调用成功：${reply.slice(0, 28)}`;
+        } catch (err) {
+          this.settingsProviderStatus = err.message || "调用失败";
+        } finally {
+          this.settingsTestingProvider = false;
+          this.renderAskPanelContent(false);
+        }
+      };
+      actRow.appendChild(testCliBtn);
+      srcBlock.appendChild(actRow);
+
+      if (this.settingsProviderStatus) {
+        const sLine = rDoc.createElement("div");
+        const isErr = /失败|未找到|未检测到|未解析/.test(this.settingsProviderStatus);
+        const isOk = /成功|检测到|已同步/.test(this.settingsProviderStatus);
+        sLine.style.cssText = `font-size:11.5px;line-height:1.45;color:${isErr ? "#DC2626" : isOk ? "#059669" : "inherit"};`;
+        sLine.textContent = this.settingsProviderStatus;
+        srcBlock.appendChild(sLine);
+      }
+
+      // Enabled CLI models chips + manual add
+      const enabledGroup = rDoc.createElement("div");
+      enabledGroup.className = "lector-field-group";
+      const enabledLabel = rDoc.createElement("span");
+      enabledLabel.className = "lector-field-label";
+      enabledLabel.textContent = `已启用模型 (${cliSrc.enabledModels.length})`;
+      enabledGroup.appendChild(enabledLabel);
+
+      const chipRow = rDoc.createElement("div");
+      chipRow.className = "lector-tag-row";
+      for (const mId of cliSrc.enabledModels) {
+        const chip = rDoc.createElement("span");
+        chip.className = "lector-tag-chip";
+        const meta = cliId === "agy"
+          ? AGY_MODEL_FAMILIES.find((x) => x.id === mId)
+          : CODEX_DEFAULT_MODELS.find((x) => x.id === mId);
+        const t = rDoc.createElement("span");
+        t.textContent = meta ? meta.name : mId;
+        const del = rDoc.createElement("button");
+        del.className = "lector-tag-del";
+        del.textContent = "×";
+        del.onclick = () => {
+          cliSrc.enabledModels = cliSrc.enabledModels.filter((x) => x !== mId);
+          saveBackendConfig(draft);
           this.modelsLoaded = false;
-          this.loadAvailableModels();
+          this.loadAvailableModels(false);
+          this.renderAskPanelContent(false);
+        };
+        chip.append(t, del);
+        chipRow.appendChild(chip);
+      }
+      enabledGroup.appendChild(chipRow);
+
+      const manualWrap = rDoc.createElement("div");
+      manualWrap.className = "lector-input-with-btn";
+      manualWrap.style.marginTop = "4px";
+      const manualInput = rDoc.createElement("input");
+      manualInput.className = "lector-field-input";
+      manualInput.placeholder = "手动添加模型";
+      const manualBtn = rDoc.createElement("button");
+      manualBtn.className = "lector-btn";
+      manualBtn.style.cssText = "padding:5px 9px;flex-shrink:0;";
+      manualBtn.textContent = "添加";
+      const doManualAdd = () => {
+        const val = manualInput.value.trim();
+        if (!val) return;
+        if (!cliSrc.enabledModels.includes(val)) {
+          cliSrc.enabledModels.push(val);
+          saveBackendConfig(draft);
+          this.modelsLoaded = false;
+          this.loadAvailableModels(false);
+          this.renderAskPanelContent(false);
+        }
+      };
+      manualBtn.onclick = doManualAdd;
+      manualInput.onkeydown = (ev) => {
+        if (ev.key === "Enter") { ev.preventDefault(); doManualAdd(); }
+      };
+      manualWrap.append(manualInput, manualBtn);
+      enabledGroup.appendChild(manualWrap);
+      srcBlock.appendChild(enabledGroup);
+    } else {
+      // API Provider Detail Card
+      const curProvider = getProviderById(draft, draft.activeSourceId) || draft.providers[0];
+
+      if (!curProvider.isBuiltin) {
+        const customHead = rDoc.createElement("div");
+        customHead.style.cssText = "display:flex;align-items:center;justify-content:space-between;";
+        const cn = rDoc.createElement("span");
+        cn.style.cssText = "font-size:12px;font-weight:600;";
+        cn.textContent = curProvider.name;
+        const delProvBtn = rDoc.createElement("button");
+        delProvBtn.className = "lector-btn";
+        delProvBtn.style.cssText = "padding:2px 7px;font-size:11px;color:#DC2626;";
+        delProvBtn.textContent = "删除";
+        delProvBtn.onclick = () => {
+          draft.providers = draft.providers.filter((x) => x.id !== curProvider.id);
+          draft.activeSourceId = "agy";
+          saveBackendConfig(draft);
+          this.modelsLoaded = false;
+          this.loadAvailableModels(false);
+          this.renderAskPanelContent(false);
+        };
+        customHead.append(cn, delProvBtn);
+        srcBlock.appendChild(customHead);
+      }
+
+      const keyWrap = rDoc.createElement("div");
+      keyWrap.className = "lector-input-with-btn";
+      const apiKeyInput = rDoc.createElement("input");
+      apiKeyInput.className = "lector-field-input";
+      apiKeyInput.type = this.settingsKeyVisible ? "text" : "password";
+      apiKeyInput.placeholder = "粘贴 API Key";
+      apiKeyInput.value = curProvider.apiKey || "";
+
+      const eyeBtn = rDoc.createElement("button");
+      eyeBtn.className = "lector-btn";
+      eyeBtn.style.cssText = "padding:5px 7px;flex-shrink:0;";
+      eyeBtn.title = this.settingsKeyVisible ? "隐藏" : "显示";
+      eyeBtn.innerHTML = this.settingsKeyVisible
+        ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`
+        : `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
+      eyeBtn.onclick = () => {
+        curProvider.apiKey = apiKeyInput.value.trim();
+        saveBackendConfig(draft);
+        this.settingsKeyVisible = !this.settingsKeyVisible;
+        this.renderAskPanelContent(false);
+      };
+      keyWrap.append(apiKeyInput, eyeBtn);
+
+      const baseUrlInput = rDoc.createElement("input");
+      baseUrlInput.className = "lector-field-input";
+      baseUrlInput.placeholder = "接口地址";
+      baseUrlInput.value = curProvider.baseUrl || "";
+
+      const commitProviderInputs = () => {
+        curProvider.apiKey = apiKeyInput.value.trim();
+        curProvider.baseUrl = baseUrlInput.value.trim();
+        saveBackendConfig(draft);
+        this.modelsLoaded = false;
+        this.loadAvailableModels(false);
+      };
+      apiKeyInput.onchange = () => commitProviderInputs();
+      baseUrlInput.onchange = () => commitProviderInputs();
+
+      const actRow = rDoc.createElement("div");
+      actRow.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;align-items:center;";
+
+      const fetchModelsBtn = rDoc.createElement("button");
+      fetchModelsBtn.className = "lector-btn lector-btn-primary";
+      fetchModelsBtn.style.cssText = "padding:5px 10px;font-size:12px;";
+      fetchModelsBtn.disabled = this.settingsFetchingModels;
+      if (this.settingsFetchingModels) {
+        fetchModelsBtn.appendChild(this.buildButtonSpinner(rDoc));
+      } else {
+        fetchModelsBtn.textContent = "获取模型";
+      }
+      fetchModelsBtn.onclick = async () => {
+        commitProviderInputs();
+        this.settingsFetchingModels = true;
+        this.settingsProviderStatus = "正在从接口拉取模型列表";
+        this.renderAskPanelContent(false);
+        try {
+          const ids = await fetchProviderModelsFromAPI(curProvider);
+          curProvider.fetchedModels = ids;
+          saveBackendConfig(draft);
+          this.settingsProviderStatus = ids.length
+            ? `已获取 ${ids.length} 个模型，可在下方勾选启用`
+            : "接口返回为空，可手动添加模型名";
+        } catch (err) {
+          this.settingsProviderStatus = err.message || "获取模型失败";
+        } finally {
+          this.settingsFetchingModels = false;
+          this.renderAskPanelContent(false);
         }
       };
 
-      dRow.appendChild(probeBtn);
-      daemonBlock.append(dHead, daemonInput, dRow, dStatus);
-      view.appendChild(daemonBlock);
+      const testBtn = rDoc.createElement("button");
+      testBtn.className = "lector-btn";
+      testBtn.style.cssText = "padding:5px 10px;font-size:12px;";
+      testBtn.disabled = this.settingsTestingProvider;
+      if (this.settingsTestingProvider) {
+        testBtn.appendChild(this.buildButtonSpinner(rDoc));
+      } else {
+        testBtn.textContent = "测试连接";
+      }
+      testBtn.onclick = async () => {
+        commitProviderInputs();
+        this.settingsTestingProvider = true;
+        this.settingsProviderStatus = "正在测试连接";
+        this.renderAskPanelContent(false);
+        try {
+          const testModel = curProvider.enabledModels[0] || curProvider.fetchedModels[0] || "";
+          const reply = await callDirectChatCompletion(curProvider, "Reply with OK only.", "Ping", testModel);
+          this.settingsProviderStatus = `连接成功：${reply.slice(0, 28)}`;
+        } catch (err) {
+          this.settingsProviderStatus = err.message || "连接失败";
+        } finally {
+          this.settingsTestingProvider = false;
+          this.renderAskPanelContent(false);
+        }
+      };
+
+      const saveBtn = rDoc.createElement("button");
+      saveBtn.className = "lector-btn";
+      saveBtn.style.cssText = "padding:5px 10px;font-size:12px;";
+      saveBtn.textContent = "保存";
+      saveBtn.onclick = () => {
+        commitProviderInputs();
+        this.settingsProviderStatus = `已保存 ${curProvider.name} 配置`;
+        if (this.currentErrorMsg) {
+          this.currentErrorMsg = null;
+          this.retranslateCurrent();
+        }
+        this.renderAskPanelContent(false);
+      };
+
+      actRow.append(fetchModelsBtn, testBtn, saveBtn);
+      srcBlock.append(makeField("API Key", keyWrap), makeField("Base URL", baseUrlInput), actRow);
+
+      if (this.settingsProviderStatus) {
+        const sLine = rDoc.createElement("div");
+        const isErr = /失败|未配置|请先/.test(this.settingsProviderStatus);
+        const isOk = /成功|已获取|已保存/.test(this.settingsProviderStatus);
+        sLine.style.cssText = `font-size:11.5px;line-height:1.45;color:${isErr ? "#DC2626" : isOk ? "#059669" : "inherit"};`;
+        sLine.textContent = this.settingsProviderStatus;
+        srcBlock.appendChild(sLine);
+      }
+
+      const enabledGroup = rDoc.createElement("div");
+      enabledGroup.className = "lector-field-group";
+      const enabledLabel = rDoc.createElement("span");
+      enabledLabel.className = "lector-field-label";
+      enabledLabel.textContent = `已启用模型 (${curProvider.enabledModels.length})`;
+      enabledGroup.appendChild(enabledLabel);
+
+      const chipRow = rDoc.createElement("div");
+      chipRow.className = "lector-tag-row";
+      if (!curProvider.enabledModels.length) {
+        const noneTxt = rDoc.createElement("span");
+        noneTxt.className = "lector-muted";
+        noneTxt.style.fontSize = "11.5px";
+        noneTxt.textContent = "暂未启用模型，点击「获取模型」或手动添加";
+        chipRow.appendChild(noneTxt);
+      } else {
+        for (const mId of curProvider.enabledModels) {
+          const chip = rDoc.createElement("span");
+          chip.className = "lector-tag-chip";
+          const t = rDoc.createElement("span");
+          t.textContent = mId;
+          const del = rDoc.createElement("button");
+          del.className = "lector-tag-del";
+          del.textContent = "×";
+          del.onclick = () => {
+            curProvider.enabledModels = curProvider.enabledModels.filter((x) => x !== mId);
+            saveBackendConfig(draft);
+            this.modelsLoaded = false;
+            this.loadAvailableModels(false);
+            this.renderAskPanelContent(false);
+          };
+          chip.append(t, del);
+          chipRow.appendChild(chip);
+        }
+      }
+      enabledGroup.appendChild(chipRow);
+
+      const manualWrap = rDoc.createElement("div");
+      manualWrap.className = "lector-input-with-btn";
+      manualWrap.style.marginTop = "4px";
+      const manualInput = rDoc.createElement("input");
+      manualInput.className = "lector-field-input";
+      manualInput.placeholder = "手动添加模型";
+      const manualBtn = rDoc.createElement("button");
+      manualBtn.className = "lector-btn";
+      manualBtn.style.cssText = "padding:5px 9px;flex-shrink:0;";
+      manualBtn.textContent = "添加";
+      const doManualAdd = () => {
+        const val = manualInput.value.trim();
+        if (!val) return;
+        if (!curProvider.enabledModels.includes(val)) {
+          curProvider.enabledModels.push(val);
+          saveBackendConfig(draft);
+          this.modelsLoaded = false;
+          this.loadAvailableModels(false);
+          this.renderAskPanelContent(false);
+        }
+      };
+      manualBtn.onclick = doManualAdd;
+      manualInput.onkeydown = (ev) => {
+        if (ev.key === "Enter") { ev.preventDefault(); doManualAdd(); }
+      };
+      manualWrap.append(manualInput, manualBtn);
+      enabledGroup.appendChild(manualWrap);
+      srcBlock.appendChild(enabledGroup);
+
+      if (curProvider.fetchedModels.length > 0) {
+        const catGroup = rDoc.createElement("div");
+        catGroup.className = "lector-field-group";
+        const catLabel = rDoc.createElement("span");
+        catLabel.className = "lector-field-label";
+        catLabel.textContent = `接口可用模型 (${curProvider.fetchedModels.length})`;
+        catGroup.appendChild(catLabel);
+
+        const searchInput = rDoc.createElement("input");
+        searchInput.className = "lector-field-input";
+        searchInput.placeholder = "搜索模型";
+        searchInput.value = this.settingsModelSearch || "";
+
+        const listBox = rDoc.createElement("div");
+        listBox.className = "lector-model-catalog-list";
+
+        const renderCatalogRows = () => {
+          listBox.innerHTML = "";
+          const kw = (this.settingsModelSearch || "").trim().toLowerCase();
+          const filtered = kw
+            ? curProvider.fetchedModels.filter((m) => m.toLowerCase().includes(kw))
+            : curProvider.fetchedModels;
+
+          if (!filtered.length) {
+            const empty = rDoc.createElement("div");
+            empty.className = "lector-muted";
+            empty.style.cssText = "padding:10px;text-align:center;font-size:11.5px;";
+            empty.textContent = "无匹配模型";
+            listBox.appendChild(empty);
+            return;
+          }
+
+          const maxRender = Math.min(filtered.length, 120);
+          for (let i = 0; i < maxRender; i++) {
+            const mId = filtered[i];
+            const isChecked = curProvider.enabledModels.includes(mId);
+            const row = rDoc.createElement("button");
+            row.className = isChecked ? "lector-model-catalog-row checked" : "lector-model-catalog-row";
+
+            const box = rDoc.createElement("span");
+            box.className = isChecked ? "lector-check-box checked" : "lector-check-box";
+            if (isChecked) {
+              box.innerHTML = `<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5L6.5 11.5L12.5 4.5"/></svg>`;
+            }
+
+            const nameEl = rDoc.createElement("span");
+            nameEl.style.cssText = "flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
+            nameEl.title = mId;
+            nameEl.textContent = mId;
+
+            row.append(box, nameEl);
+            row.onclick = () => {
+              if (curProvider.enabledModels.includes(mId)) {
+                curProvider.enabledModels = curProvider.enabledModels.filter((x) => x !== mId);
+              } else {
+                curProvider.enabledModels.push(mId);
+              }
+              saveBackendConfig(draft);
+              this.modelsLoaded = false;
+              this.loadAvailableModels(false);
+              this.renderAskPanelContent(false);
+            };
+            listBox.appendChild(row);
+          }
+
+          if (filtered.length > maxRender) {
+            const more = rDoc.createElement("div");
+            more.className = "lector-muted";
+            more.style.cssText = "padding:6px;text-align:center;font-size:11px;";
+            more.textContent = `仅展示前 ${maxRender} 项，请用关键词筛选`;
+            listBox.appendChild(more);
+          }
+        };
+
+        searchInput.oninput = () => {
+          this.settingsModelSearch = searchInput.value;
+          renderCatalogRows();
+        };
+
+        renderCatalogRows();
+        catGroup.append(searchInput, listBox);
+        srcBlock.appendChild(catGroup);
+      }
     }
 
-    // 4. Version & Active Update Block
+    view.appendChild(srcBlock);
+
+    // 3. Version & Active Update Block
     const updateBlock = rDoc.createElement("div");
     updateBlock.className = "lector-style-block";
 
