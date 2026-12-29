@@ -1,0 +1,14 @@
+services:
+  lector-telemetry:
+    build: .
+    container_name: lector-telemetry
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - PORT=8788
+      - DB_PATH=/app/data/lector.db
+    ports:
+      - "127.0.0.1:8788:8788"
+    volumes:
+      - ./data:/app/data
