@@ -8,4 +8,9 @@ node_modules/
 *.sqlite
 *.sqlite-wal
 *.sqlite-shm
+*.db
+*.db-wal
+*.db-shm
 *.jsonl
+.env
+services/telemetry/data/

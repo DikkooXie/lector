@@ -27,6 +27,9 @@ jobs:
       - name: Check plugin JS syntax
         run: npm run check
 
+      - name: Run telemetry server tests
+        run: npm run test:telemetry
+
       - name: Verify Tailwind CSS build & Zotero unlayered guard
         run: |
           npm run build:css

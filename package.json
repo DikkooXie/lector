@@ -9,6 +9,7 @@
     "build:xpi": "bash scripts/build_zotero_xpi.sh no-install",
     "build:beta": "bash scripts/build_release.sh beta",
     "build:release": "bash scripts/build_release.sh stable",
+    "test:telemetry": "node --no-warnings=ExperimentalWarning --test services/telemetry/test/server.test.mjs",
     "check": "node --check zotero-plugin/bootstrap.js"
   },
   "devDependencies": {

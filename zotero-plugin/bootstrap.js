@@ -17,6 +17,10 @@ const ANNOTATION_STYLE_PREF_KEY = "extensions.lector.annotationStyleConfig";
 const BACKEND_CONFIG_PREF_KEY = "extensions.lector.backendConfig";
 const LAST_UPDATE_CHECK_PREF_KEY = "extensions.lector.lastUpdateCheckAt";
 const UPDATE_CHANNEL_PREF_KEY = "extensions.lector.updateChannel";
+const TELEMETRY_API_BASE = "https://lector-api.dikkoo.top";
+const TELEMETRY_ENABLED_PREF_KEY = "extensions.lector.telemetryEnabled";
+const TELEMETRY_NOTICE_ACK_PREF_KEY = "extensions.lector.telemetryNoticeAcked";
+const TELEMETRY_CLIENT_ID_PREF_KEY = "extensions.lector.telemetryClientId";
 
 const ALL_EFFORTS = ["off", "low", "medium", "high", "xhigh"];
 const THINKING_EFFORT_META = {
@@ -1581,6 +1585,195 @@ function saveUpdateChannel(ch) {
     Zotero.Prefs.set(UPDATE_CHANNEL_PREF_KEY, clean, true);
   } catch (_) {}
   return clean;
+}
+
+function loadTelemetryEnabled() {
+  try {
+    const val = Zotero.Prefs.get(TELEMETRY_ENABLED_PREF_KEY, true);
+    if (val === false || val === "false" || val === 0) return false;
+  } catch (_) {}
+  return true;
+}
+
+function saveTelemetryEnabled(enabled) {
+  const clean = Boolean(enabled);
+  try {
+    Zotero.Prefs.set(TELEMETRY_ENABLED_PREF_KEY, clean, true);
+  } catch (_) {}
+  if (!clean) LectorTelemetry.clearQueue();
+  return clean;
+}
+
+function loadTelemetryNoticeAcked() {
+  try {
+    const val = Zotero.Prefs.get(TELEMETRY_NOTICE_ACK_PREF_KEY, true);
+    return val === true || val === "true" || val === 1;
+  } catch (_) {}
+  return false;
+}
+
+function saveTelemetryNoticeAcked(acked) {
+  try {
+    Zotero.Prefs.set(TELEMETRY_NOTICE_ACK_PREF_KEY, Boolean(acked), true);
+  } catch (_) {}
+}
+
+function getOrCreateTelemetryClientId() {
+  try {
+    const existing = String(Zotero.Prefs.get(TELEMETRY_CLIENT_ID_PREF_KEY, true) || "").trim();
+    if (existing && existing.length >= 12) return existing;
+  } catch (_) {}
+  const rand = () => Math.floor(Math.random() * 0xffffffff).toString(16).padStart(8, "0");
+  const created = `lc_${rand()}${rand()}`;
+  try {
+    Zotero.Prefs.set(TELEMETRY_CLIENT_ID_PREF_KEY, created, true);
+  } catch (_) {}
+  return created;
+}
+
+function detectTelemetryOsPlatform() {
+  try {
+    if (Zotero?.isMac) return "macos";
+    if (Zotero?.isWin) return "windows";
+    if (Zotero?.isLinux) return "linux";
+  } catch (_) {}
+  return "unknown";
+}
+
+function getTelemetryEnvMeta(displayMode = "") {
+  let providerType = "unconfigured";
+  let modelId = "";
+  try {
+    const cfg = loadBackendConfig();
+    const key = resolveEffectiveSceneModelKey(cfg, "translation");
+    if (key) {
+      const parsed = parseUnifiedModelKey(key);
+      providerType = parsed?.sourceId || parsed?.sourceType || "custom";
+      modelId = parsed?.modelId || key;
+    }
+  } catch (_) {}
+  let zoteroVersion = "";
+  try {
+    zoteroVersion = String(Zotero?.version || "");
+  } catch (_) {}
+  return {
+    client_id: getOrCreateTelemetryClientId(),
+    plugin_version: PLUGIN_VERSION,
+    zotero_version: zoteroVersion,
+    os_platform: detectTelemetryOsPlatform(),
+    display_mode: displayMode || "",
+    provider_type: providerType,
+    model_id: modelId
+  };
+}
+
+const LectorTelemetry = {
+  queue: [],
+  flushing: false,
+
+  clearQueue() {
+    this.queue = [];
+  },
+
+  track(eventName, props = {}, displayMode = "") {
+    if (!loadTelemetryEnabled()) return;
+    if (!eventName) return;
+    const meta = getTelemetryEnvMeta(displayMode);
+    this.queue.push({
+      event_name: eventName,
+      display_mode: meta.display_mode,
+      provider_type: meta.provider_type,
+      props: props && typeof props === "object" ? props : {}
+    });
+    if (this.queue.length > 30) {
+      this.queue = this.queue.slice(-30);
+    }
+    if (this.queue.length >= 8) {
+      this.flush(displayMode);
+    }
+  },
+
+  async flush(displayMode = "") {
+    if (!loadTelemetryEnabled()) {
+      this.queue = [];
+      return;
+    }
+    if (this.flushing || !this.queue.length) return;
+    const batch = this.queue.splice(0, 30);
+    const meta = getTelemetryEnvMeta(displayMode);
+    this.flushing = true;
+    try {
+      const fetchFn = getPrivilegedFetch();
+      const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+      const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, 3000) : null;
+      try {
+        await fetchFn(`${TELEMETRY_API_BASE}/v1/events`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            client_id: meta.client_id,
+            plugin_version: meta.plugin_version,
+            zotero_version: meta.zotero_version,
+            os_platform: meta.os_platform,
+            display_mode: meta.display_mode,
+            provider_type: meta.provider_type,
+            events: batch
+          }),
+          signal: ctrl?.signal
+        });
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    } catch (_) {
+      // Silent drop: telemetry must never impact reading flow
+    } finally {
+      this.flushing = false;
+    }
+  }
+};
+
+async function submitUserFeedbackToServer({
+  category,
+  source,
+  note,
+  includeContext,
+  originalText,
+  translationText,
+  displayMode
+}) {
+  const meta = getTelemetryEnvMeta(displayMode);
+  const fetchFn = getPrivilegedFetch();
+  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
+  const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, 10000) : null;
+  try {
+    const resp = await fetchFn(`${TELEMETRY_API_BASE}/v1/feedback`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        client_id: meta.client_id,
+        category,
+        source,
+        note: String(note || "").trim(),
+        include_context: Boolean(includeContext),
+        original_text: includeContext ? String(originalText || "") : "",
+        translation_text: includeContext ? String(translationText || "") : "",
+        plugin_version: meta.plugin_version,
+        zotero_version: meta.zotero_version,
+        os_platform: meta.os_platform,
+        model_id: meta.model_id,
+        provider_type: meta.provider_type,
+        display_mode: meta.display_mode
+      }),
+      signal: ctrl?.signal
+    });
+    const data = await resp.json().catch(() => ({}));
+    if (!resp.ok || !data?.ok) {
+      throw new Error(data?.error || `HTTP ${resp.status}`);
+    }
+    return data;
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
 }
 
 async function fetchManifestUpdatesList(manifestUrl) {
@@ -3705,6 +3898,7 @@ class LectorReaderController {
         this.readoptStatusMsg = `已停止归类（已保留 ${this.readoptDoneCount}/${totalUnmanaged}）`;
       } else {
         this.readoptErrorObj = null;
+        LectorTelemetry.track("feature_used", { feature: "re_adopt" }, this.displayMode);
         this.readoptStatusMsg =
           newlyIndexedCount > 0
             ? `已更新 ${updatedCount} 条注释，其中新纳管 ${newlyIndexedCount} 条`
@@ -3712,6 +3906,7 @@ class LectorReaderController {
       }
     } catch (err) {
       this.readoptErrorObj = classifyLLMError(err);
+      LectorTelemetry.track("error_occurred", { scene: "classify", error_type: this.readoptErrorObj?.kind || "unknown" }, this.displayMode);
       this.readoptStatusMsg = "";
     } finally {
       this.readoptBusyMsg = "";
@@ -4012,6 +4207,14 @@ class LectorReaderController {
 
   async enable() {
     this.enabled = true;
+    this._sessionStats = {
+      startedAt: Date.now(),
+      sentencesRead: 0,
+      cacheHits: 0,
+      cacheMisses: 0,
+      modeSwitches: 0
+    };
+    LectorTelemetry.track("session_start", {}, this.displayMode);
     this.updateEntryButtonsState();
     await this.ensurePaperInfo();
     this.injectUIStyles();
@@ -4141,6 +4344,23 @@ class LectorReaderController {
   }
 
   disable() {
+    if (this.enabled && this._sessionStats) {
+      const st = this._sessionStats;
+      const durationSec = Math.max(0, Math.round((Date.now() - st.startedAt) / 1000));
+      LectorTelemetry.track(
+        "session_end",
+        {
+          duration_sec: durationSec,
+          sentences_read: st.sentencesRead,
+          cache_hits: st.cacheHits,
+          cache_misses: st.cacheMisses,
+          mode_switches: st.modeSwitches
+        },
+        this.displayMode
+      );
+      LectorTelemetry.flush(this.displayMode);
+      this._sessionStats = null;
+    }
     this.enabled = false;
     this.isScrolledAway = false;
     this.exitFixSelectionMode();
@@ -5458,13 +5678,16 @@ class LectorReaderController {
     const strategy = getEffectiveTranslationStrategy(cfg);
 
     const cached = this.chunkCache.get(sent.text);
+    if (this._sessionStats) this._sessionStats.sentencesRead += 1;
     if (cached) {
+      if (this._sessionStats) this._sessionStats.cacheHits += 1;
       this.applyChunkResult(cached, sent);
       if (strategy === "prefetch") {
         this.triggerBatchPrefetch(sentenceIdx + 1);
       }
       return;
     }
+    if (this._sessionStats) this._sessionStats.cacheMisses += 1;
 
     if (strategy === "page_batch") {
       await this.fetchPageBatchAndRender(sentenceIdx, sent);
@@ -5562,6 +5785,7 @@ class LectorReaderController {
         this.isLoadingCurrent = false;
         this.currentErrorObj = classifyLLMError(err);
         this.currentErrorMsg = this.currentErrorObj.message;
+        LectorTelemetry.track("error_occurred", { scene: "translate", error_type: this.currentErrorObj?.kind || "unknown" }, this.displayMode);
         this.renderTranslationOutput();
       }
     } finally {
@@ -5571,6 +5795,7 @@ class LectorReaderController {
 
   async retranslateCurrent() {
     if (!this.activeSentenceText) return;
+    LectorTelemetry.track("feature_used", { feature: "retranslate" }, this.displayMode);
     this.chunkCache.delete(this.activeSentenceText);
     await this.fetchSingleAndRender(this.activeSentenceText, this.activeParagraph, this.activeSentenceObj, true);
   }
@@ -5579,6 +5804,7 @@ class LectorReaderController {
 
   enterFixSelectionMode() {
     if (!this.enabled) return;
+    LectorTelemetry.track("feature_used", { feature: "fix_sentence" }, this.displayMode);
     this.exitFixSelectionMode();
     this.fixSelectionMode = true;
     this.clearHoverOverlay();
@@ -5981,6 +6207,7 @@ class LectorReaderController {
         this.isLoadingCurrent = false;
         this.currentErrorObj = classifyLLMError(err);
         this.currentErrorMsg = this.currentErrorObj.message;
+        LectorTelemetry.track("error_occurred", { scene: "translate", error_type: this.currentErrorObj?.kind || "unknown" }, this.displayMode);
         this.renderTranslationOutput();
       }
     }
@@ -6683,7 +6910,16 @@ class LectorReaderController {
       this.copyCurrentTranslation(copyBtn);
     };
 
-    inner.append(askBtn, retransBtn, fixBtn, copyBtn);
+    const fbBtn = doc.createElement("button");
+    fbBtn.className = btnBase;
+    fbBtn.textContent = "反馈";
+    fbBtn.title = "反馈译文、公式或分句问题";
+    fbBtn.onclick = (ev) => {
+      ev.stopPropagation();
+      this.openFeedbackModal("sentence_toolbar");
+    };
+
+    inner.append(askBtn, retransBtn, fixBtn, copyBtn, fbBtn);
     wrap.appendChild(inner);
     return wrap;
   }
@@ -7514,6 +7750,26 @@ class LectorReaderController {
     this.renderLectorModal(true);
   }
 
+  openFeedbackModal(source = "about_dialog") {
+    this.closeLectorPopover();
+    this.injectUIStyles();
+    const isSentence = source === "sentence_toolbar" && !!this.activeSentenceText;
+    this.modalKind = "feedback";
+    this.modalProviderId = null;
+    this.feedbackDraft = {
+      source: isSentence ? "sentence_toolbar" : "about_dialog",
+      category: isSentence ? "translation" : "suggestion",
+      note: "",
+      includeContext: false,
+      originalText: isSentence ? this.activeSentenceText : "",
+      translationText: isSentence ? this.getJoinedCurrentTranslation() : "",
+      submitting: false,
+      submitted: false,
+      error: ""
+    };
+    this.renderLectorModal(true);
+  }
+
   closeLectorModal(immediate = false) {
     this.modalKind = null;
     this.modalProviderId = null;
@@ -7975,6 +8231,7 @@ class LectorReaderController {
           this.renderLectorModal(false);
 
           const res = await testProviderConnection(t);
+          LectorTelemetry.track("provider_configured", { success: res?.tone === "ok" }, this.displayMode);
           this.connTesting = false;
           this.connTestResult = { tone: res.tone, text: res.text };
           this.keyTestResults = res.keyResults || {};
@@ -8279,6 +8536,136 @@ class LectorReaderController {
       }
     }
 
+    // ─── MODAL C: QUICK FEEDBACK (SENTENCE TOOLBAR / ABOUT) ───────────
+    if (this.modalKind === "feedback" && this.feedbackDraft) {
+      const fd = this.feedbackDraft;
+      const isSentence = fd.source === "sentence_toolbar";
+      const cats = isSentence
+        ? [
+            { id: "translation", label: "译文不准" },
+            { id: "formula", label: "公式排版" },
+            { id: "segmentation", label: "分句错位" },
+            { id: "other", label: "其他" }
+          ]
+        : [
+            { id: "suggestion", label: "功能建议" },
+            { id: "bug", label: "功能异常" },
+            { id: "translation", label: "译文不准" },
+            { id: "other", label: "其他" }
+          ];
+      const meta = getTelemetryEnvMeta(this.displayMode);
+
+      panel.innerHTML = `
+        <div class="h-[46px] shrink-0 px-4 border-b border-lector-hairline flex items-center justify-between gap-2">
+          <span class="text-[13.5px] font-semibold">${isSentence ? "反馈当前句问题" : "问题与建议"}</span>
+          <button id="lfb-close" class="${LECTOR_CLS.btnIcon}" title="关闭">${LECTOR_SVG.close}</button>
+        </div>
+        ${fd.submitted
+          ? `
+            <div class="px-4 py-7 text-center space-y-2.5">
+              <div class="inline-flex items-center justify-center w-9 h-9 rounded-full bg-lector-accent-soft text-lector-accent mx-auto">${LECTOR_SVG.check}</div>
+              <div class="text-[13.5px] font-medium text-lector-text">已收到反馈，感谢你</div>
+              <div class="text-[12px] text-lector-muted">开发者会第一时间查看并跟进改进</div>
+              <div class="pt-2">
+                <button id="lfb-done" class="${LECTOR_CLS.btnSoft} px-4">完成</button>
+              </div>
+            </div>
+          `
+          : `
+            <div class="px-4 py-3.5 space-y-3.5 overflow-y-auto">
+              <div class="space-y-1.5">
+                <div class="text-[12px] text-lector-secondary">问题类型</div>
+                <div class="flex flex-wrap gap-1.5">
+                  ${cats.map((c) => `
+                    <button data-fbcat="${c.id}" class="h-[28px] px-2.5 rounded-[7px] border text-[12px] cursor-pointer transition-colors ${fd.category === c.id ? "border-lector-accent bg-lector-accent-soft text-lector-accent font-medium" : "border-lector-border bg-lector-control text-lector-secondary hover:text-lector-text"}">${c.label}</button>
+                  `).join("")}
+                </div>
+              </div>
+
+              <div class="space-y-1.5">
+                <div class="text-[12px] text-lector-secondary">补充说明</div>
+                <textarea id="lfb-note" rows="3" class="w-full px-2.5 py-2 rounded-[8px] border border-lector-border bg-lector-control text-lector-text text-[12.5px] placeholder:text-lector-muted outline-none focus:border-lector-focus resize-none leading-[1.5]" placeholder="简述问题或建议">${escapeHtml(fd.note)}</textarea>
+              </div>
+
+              ${isSentence && fd.originalText ? `
+                <label class="flex items-start gap-2 cursor-pointer select-none">
+                  <input id="lfb-ctx" type="checkbox" class="mt-0.5 accent-blue-500 cursor-pointer" ${fd.includeContext ? "checked" : ""} />
+                  <span class="text-[12px] text-lector-secondary leading-[1.45]">附带当前句原文与译文，帮助排查效果</span>
+                </label>
+                ${fd.includeContext ? `
+                  <div class="px-2.5 py-2 rounded-[8px] border border-lector-hairline bg-lector-control text-[11.5px] text-lector-muted space-y-1 max-h-[110px] overflow-y-auto">
+                    <div class="text-lector-secondary line-clamp-2">${escapeHtml(fd.originalText)}</div>
+                    ${fd.translationText ? `<div class="line-clamp-2">${escapeHtml(fd.translationText)}</div>` : ""}
+                  </div>
+                ` : ""}
+              ` : ""}
+
+              ${fd.error ? `<div class="text-[12px] text-lector-danger">${escapeHtml(fd.error)}</div>` : ""}
+            </div>
+            <div class="px-4 py-3 border-t border-lector-hairline flex items-center justify-between gap-2">
+              <span class="font-mono-code text-[11px] text-lector-muted truncate">v${escapeHtml(meta.plugin_version)}${meta.model_id ? ` · ${escapeHtml(meta.model_id)}` : ""}</span>
+              <div class="flex items-center gap-2 shrink-0">
+                <button id="lfb-cancel" class="${LECTOR_CLS.btnGhost}" ${fd.submitting ? "disabled" : ""}>取消</button>
+                <button id="lfb-submit" class="${LECTOR_CLS.btnSoft} text-lector-accent" ${fd.submitting ? "disabled" : ""}>${fd.submitting ? "提交中..." : "提交反馈"}</button>
+              </div>
+            </div>
+          `
+        }
+      `;
+
+      panel.querySelector("#lfb-close").onclick = () => this.closeLectorModal();
+      if (fd.submitted) {
+        panel.querySelector("#lfb-done").onclick = () => this.closeLectorModal();
+      } else {
+        panel.querySelector("#lfb-cancel").onclick = () => this.closeLectorModal();
+        panel.querySelectorAll("[data-fbcat]").forEach((b) => {
+          b.onclick = () => {
+            fd.category = b.getAttribute("data-fbcat");
+            this.renderLectorModal(false);
+          };
+        });
+        const noteEl = panel.querySelector("#lfb-note");
+        if (noteEl) {
+          noteEl.oninput = (e) => { fd.note = e.target.value; };
+        }
+        const ctxEl = panel.querySelector("#lfb-ctx");
+        if (ctxEl) {
+          ctxEl.onchange = (e) => {
+            fd.includeContext = Boolean(e.target.checked);
+            this.renderLectorModal(false);
+          };
+        }
+        panel.querySelector("#lfb-submit").onclick = async () => {
+          if (fd.submitting) return;
+          if (!isSentence && !fd.note.trim()) {
+            fd.error = "请填写简短说明后再提交";
+            this.renderLectorModal(false);
+            return;
+          }
+          fd.submitting = true;
+          fd.error = "";
+          this.renderLectorModal(false);
+          try {
+            await submitUserFeedbackToServer({
+              category: fd.category,
+              source: fd.source,
+              note: fd.note,
+              includeContext: fd.includeContext,
+              originalText: fd.originalText,
+              translationText: fd.translationText,
+              displayMode: this.displayMode
+            });
+            fd.submitted = true;
+          } catch (err) {
+            fd.error = `提交失败，请稍后重试（${err?.message || "网络异常"}）`;
+          } finally {
+            fd.submitting = false;
+            if (this.modalKind === "feedback") this.renderLectorModal(false);
+          }
+        };
+      }
+    }
+
     if (animateOpen && rWin?.requestAnimationFrame) {
       rWin.requestAnimationFrame(() => scrim.classList.add("open"));
     } else {
@@ -8322,7 +8709,10 @@ class LectorReaderController {
         this.glossaryEditing = false;
         this.updateStatusMsg = "";
         if (t.id === "annotations") this.loadPaperAnnotationIndex(true);
-        else if (t.id === "glossary") this.ensureGlossaryLoaded(false);
+        else if (t.id === "glossary") {
+          LectorTelemetry.track("feature_used", { feature: "glossary" }, this.displayMode);
+          this.ensureGlossaryLoaded(false);
+        }
         this.renderAskPanelContent(t.id === "ask" && this.askTab === "current");
       };
       return btn;
@@ -8349,6 +8739,7 @@ class LectorReaderController {
     fetchLatestUpdateInfo()
       .then((info) => {
         this.updateInfo = info;
+        LectorTelemetry.track("update_checked", { channel: info.channel, has_update: Boolean(info.hasUpdate) }, this.displayMode);
         if (info.hasUpdate && this.askPanelEl) {
           this.renderAskPanelContent(false);
         }
@@ -8647,7 +9038,9 @@ class LectorReaderController {
 
       body.querySelectorAll("[data-dmode]").forEach((b) => {
         b.onclick = () => {
-          this.setDisplayMode(b.getAttribute("data-dmode"));
+          const nextMode = b.getAttribute("data-dmode");
+          if (nextMode !== this.displayMode && this._sessionStats) this._sessionStats.modeSwitches += 1;
+          this.setDisplayMode(nextMode);
           this.renderAskPanelContent(false);
         };
       });
@@ -8706,6 +9099,7 @@ class LectorReaderController {
     const hasUpd = !!this.updateInfo?.hasUpdate;
     const latestVer = this.updateInfo?.latestVersion || PLUGIN_VERSION;
     const channel = loadUpdateChannel();
+    const telemetryOn = loadTelemetryEnabled();
 
     const header = rDoc.createElement("div");
     header.className = "h-[42px] shrink-0 px-4 border-b border-lector-hairline flex items-center justify-between gap-2";
@@ -8744,6 +9138,19 @@ class LectorReaderController {
         </div>
       </div>
 
+      <div class="py-3 border-b border-lector-hairline flex items-center justify-between gap-2">
+        <span class="text-[13px]">问题与建议</span>
+        <button id="la-feedback" class="${LECTOR_CLS.btnSoft} shrink-0">提交反馈</button>
+      </div>
+
+      <div class="py-3 border-b border-lector-hairline flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <div class="text-[13px]">用户体验改进计划</div>
+          <div class="text-[11.5px] text-lector-muted mt-0.5">匿名统计功能与异常，绝不收集论文与译文</div>
+        </div>
+        <button id="la-telemetry" role="switch" aria-checked="${telemetryOn}" class="l-sw shrink-0 ${telemetryOn ? "on" : ""}" title="开启或关闭用户体验改进计划"><span class="l-sw-dot"></span></button>
+      </div>
+
       <div class="py-3 border-b border-lector-hairline flex items-center justify-between gap-3">
         <span class="text-[13px]">项目仓库</span>
         <a id="la-repo" href="${escapeHtml(REPO_URL)}" class="font-mono-code text-[12px] text-lector-secondary hover:text-lector-text no-underline cursor-pointer">DikkooXie/lector</a>
@@ -8759,6 +9166,12 @@ class LectorReaderController {
     if (chkBtn) chkBtn.onclick = () => this.checkPluginUpdatesManually();
     const instBtn = body.querySelector("#la-install");
     if (instBtn) instBtn.onclick = () => this.triggerOneClickPluginUpgrade();
+    body.querySelector("#la-feedback").onclick = () => this.openFeedbackModal("about_dialog");
+    body.querySelector("#la-telemetry").onclick = () => {
+      saveTelemetryEnabled(!telemetryOn);
+      saveTelemetryNoticeAcked(true);
+      this.renderAskPanelContent(false);
+    };
     body.querySelectorAll("[data-ch]").forEach((b) => {
       b.onclick = () => {
         const nextCh = b.getAttribute("data-ch");
@@ -9337,6 +9750,35 @@ class LectorReaderController {
     const rail = this.buildSidebarNavRail(rDoc);
     const main = rDoc.createElement("main");
     main.className = "flex-1 min-w-0 h-full flex flex-col overflow-hidden bg-lector-bg text-lector-text";
+
+    if (!loadTelemetryNoticeAcked()) {
+      const notice = rDoc.createElement("div");
+      notice.className = "px-4 py-3 border-b border-lector-border bg-lector-accent-soft space-y-2 shrink-0";
+      notice.innerHTML = `
+        <div class="flex items-start gap-2">
+          <span class="text-lector-accent shrink-0 mt-0.5">${LECTOR_SVG.info}</span>
+          <div class="min-w-0">
+            <div class="text-[12.5px] font-semibold text-lector-text leading-[1.35]">用户体验改进计划</div>
+            <div class="text-[11.5px] text-lector-secondary leading-[1.45] mt-0.5">仅匿名统计功能使用与报错以持续优化，绝不收集论文与译文，可随时在「关于」中修改。</div>
+          </div>
+        </div>
+        <div class="flex items-center justify-end gap-2">
+          <button id="lt-off" class="${LECTOR_CLS.btnGhost} h-[26px] px-2.5 text-[12px]">暂不参与</button>
+          <button id="lt-ack" class="${LECTOR_CLS.btnSoft} h-[26px] px-2.5 text-[12px] text-lector-accent">同意并继续</button>
+        </div>
+      `;
+      notice.querySelector("#lt-ack").onclick = () => {
+        saveTelemetryEnabled(true);
+        saveTelemetryNoticeAcked(true);
+        this.renderAskPanelContent(false);
+      };
+      notice.querySelector("#lt-off").onclick = () => {
+        saveTelemetryEnabled(false);
+        saveTelemetryNoticeAcked(true);
+        this.renderAskPanelContent(false);
+      };
+      main.appendChild(notice);
+    }
 
     // Mode: Providers / Models / About / Glossary / Annotations
     if (this.sidebarMode === "providers") {
@@ -10133,6 +10575,7 @@ class LectorReaderController {
       turn.pending = false;
       turn.errorObj = classifyLLMError(err);
       turn.error = turn.errorObj.message || "请求失败";
+      LectorTelemetry.track("error_occurred", { scene: "ask", error_type: turn.errorObj?.kind || "unknown" }, this.displayMode);
     } finally {
       if (this.askLoadingSentence === sentText) {
         this.askLoadingSentence = null;
@@ -10159,6 +10602,7 @@ class LectorReaderController {
   async submitAskQuestion(question) {
     const sentText = this.activeSentenceText;
     if (!sentText) return;
+    LectorTelemetry.track("feature_used", { feature: "ask" }, this.displayMode);
 
     const history = this.askHistoryMap.get(sentText) || [];
     const priorPairs = history
@@ -10443,6 +10887,7 @@ class LectorReaderController {
     };
 
     await Zotero.Annotations.saveFromJSON(attachment, annotationJSON);
+    LectorTelemetry.track("feature_used", { feature: "add_note" }, this.displayMode);
     this.clearAnchorPreviewOverlay();
     return key;
   }
