@@ -24,8 +24,13 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Check plugin JS syntax
-        run: npm run check
+      - name: Check plugin JS syntax & Gecko cross-compartment fetch guard
+        run: |
+          npm run check
+          if grep -q 'new AbortController' zotero-plugin/bootstrap.js; then
+            echo "ERROR: Do not pass sandbox AbortController into ChromeWindow getPrivilegedFetch()"
+            exit 1
+          fi
 
       - name: Run telemetry server tests
         run: npm run test:telemetry
