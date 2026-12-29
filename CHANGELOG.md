@@ -6,7 +6,11 @@
 
 ## [Unreleased]
 
-- **工程治理**：建立 GitHub Issue 先行溯源体系、`AGENTS.md` 协作宪章、Issue / PR 模板与 GitHub Actions 基础 CI 门禁（Issue [#1](https://github.com/DikkooXie/lector/issues/1)）。
+- **发布与更新通道**（[#3](https://github.com/DikkooXie/lector/issues/3)）：建立 `Dev / Beta / Stable` 三层发布隔离（`RELEASE.md`、`npm run dev:install` / `build:beta` / `build:release` 与 `update-beta.json`），插件「关于」页新增「稳定版 / 尝鲜版」通道切换并支持预发布版本号比较。
+- **侧边栏交互**（[#4](https://github.com/DikkooXie/lector/issues/4)）：点击 Zotero 顶部 `Lector` 按钮自动展开右侧分屏侧边栏并恢复上次视图，移除底栏重复开关。
+- **底部导航与悬浮工具栏**（[#5](https://github.com/DikkooXie/lector/issues/5)）：修复 PDF.js 虚拟化导致的总页数固定显示异常（`第 14/4 页`）；落地极简居中底部导航胶囊（顶部 2px 全文进度线 + 离开当前句时上方独立「回到当前句」胶囊）；译文悬浮工具栏升级为清晰中文标签「询问 · 重译 · 重选范围 · 复制」，并将「译文显示位置」移至侧边栏 `模型 → 按场景微调`。
+- **缩放稳定性修复**（[#6](https://github.com/DikkooXie/lector/issues/6)）：订阅 PDF.js `eventBus` 重绘事件并增加异步文本层重试机制，修复 Zotero 缩放 PDF 后句旁悬浮译文消失的问题。
+- **工程治理**（[#1](https://github.com/DikkooXie/lector/issues/1) · PR [#2](https://github.com/DikkooXie/lector/pull/2)）：建立 GitHub Issue 先行溯源体系、`AGENTS.md` 协作宪章、Issue / PR 模板与 GitHub Actions 基础 CI 门禁。
 
 ---
 

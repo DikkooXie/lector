@@ -3,6 +3,7 @@
 const PLUGIN_ID = "lector@dikkoo.local";
 const PLUGIN_VERSION = "0.5.1";
 const UPDATE_MANIFEST_URL = "https://raw.githubusercontent.com/DikkooXie/lector/main/update.json";
+const UPDATE_BETA_MANIFEST_URL = "https://raw.githubusercontent.com/DikkooXie/lector/main/update-beta.json";
 const RELEASES_PAGE_URL = "https://github.com/DikkooXie/lector/releases/latest";
 const REPO_URL = "https://github.com/DikkooXie/lector";
 let PLUGIN_ROOT_URI = "";
@@ -15,6 +16,7 @@ const SIDEBAR_MODE_PREF_KEY = "extensions.lector.sidebarMode";
 const ANNOTATION_STYLE_PREF_KEY = "extensions.lector.annotationStyleConfig";
 const BACKEND_CONFIG_PREF_KEY = "extensions.lector.backendConfig";
 const LAST_UPDATE_CHECK_PREF_KEY = "extensions.lector.lastUpdateCheckAt";
+const UPDATE_CHANNEL_PREF_KEY = "extensions.lector.updateChannel";
 
 const ALL_EFFORTS = ["off", "low", "medium", "high", "xhigh"];
 const THINKING_EFFORT_META = {
@@ -47,6 +49,10 @@ const LECTOR_SVG = {
   grip: `<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><circle cx="5.5" cy="4" r="1.1"/><circle cx="10.5" cy="4" r="1.1"/><circle cx="5.5" cy="8" r="1.1"/><circle cx="10.5" cy="8" r="1.1"/><circle cx="5.5" cy="12" r="1.1"/><circle cx="10.5" cy="12" r="1.1"/></svg>`,
   chevron: `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>`,
   chevronRight: `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 4.5L10 8l-3.5 3.5"/></svg>`,
+  prev: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M10 3.5L5.5 8 10 12.5"/></svg>`,
+  next: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5L10.5 8 6 12.5"/></svg>`,
+  locate: `<svg width="12.5" height="12.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="8" cy="8" r="4.5"/><circle cx="8" cy="8" r="1.4" fill="currentColor" stroke="none"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2"/></svg>`,
+  arrowUp: `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 12.5V3.5"/><path d="M4 7.5L8 3.5l4 4"/></svg>`,
   check: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5L6.5 11.5 12.5 4.8"/></svg>`,
   plus: `<svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3.5v9M3.5 8h9"/></svg>`,
   close: `<svg width="12.5" height="12.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>`,
@@ -1534,30 +1540,79 @@ function getZoteroAddonManager() {
   return null;
 }
 
+function parseSemverParts(v) {
+  const clean = String(v || "0").trim().replace(/^v/i, "");
+  const m = clean.match(/^(\d+(?:\.\d+)*)(?:[-.]?(alpha|beta|rc|a|b)[.-]?(\d*))?/i);
+  if (!m) return { nums: [0], preRank: 99, preNum: 0 };
+  const nums = m[1].split(".").map((n) => parseInt(n, 10) || 0);
+  if (!m[2]) return { nums, preRank: 99, preNum: 0 };
+  const tag = m[2].toLowerCase();
+  const preRank = tag === "alpha" || tag === "a" ? 1 : (tag === "beta" || tag === "b" ? 2 : 3);
+  const preNum = parseInt(m[3] || "0", 10) || 0;
+  return { nums, preRank, preNum };
+}
+
 function compareSemver(a, b) {
-  const pa = String(a || "0").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
-  const pb = String(b || "0").replace(/^v/i, "").split(".").map((n) => parseInt(n, 10) || 0);
-  const len = Math.max(pa.length, pb.length);
+  const pa = parseSemverParts(a);
+  const pb = parseSemverParts(b);
+  const len = Math.max(pa.nums.length, pb.nums.length);
   for (let i = 0; i < len; i++) {
-    const va = pa[i] || 0;
-    const vb = pb[i] || 0;
+    const va = pa.nums[i] || 0;
+    const vb = pb.nums[i] || 0;
     if (va > vb) return 1;
     if (va < vb) return -1;
   }
+  if (pa.preRank !== pb.preRank) return pa.preRank > pb.preRank ? 1 : -1;
+  if (pa.preNum !== pb.preNum) return pa.preNum > pb.preNum ? 1 : -1;
   return 0;
 }
 
-async function fetchLatestUpdateInfo() {
+function loadUpdateChannel() {
+  try {
+    const saved = Zotero.Prefs.get(UPDATE_CHANNEL_PREF_KEY, true);
+    if (saved === "beta" || saved === "stable") return saved;
+  } catch (_) {}
+  return "stable";
+}
+
+function saveUpdateChannel(ch) {
+  const clean = ch === "beta" ? "beta" : "stable";
+  try {
+    Zotero.Prefs.set(UPDATE_CHANNEL_PREF_KEY, clean, true);
+  } catch (_) {}
+  return clean;
+}
+
+async function fetchManifestUpdatesList(manifestUrl) {
   const fetchFn = getPrivilegedFetch();
-  const url = `${UPDATE_MANIFEST_URL}?t=${Date.now()}`;
-  const resp = await fetchFn(url, { method: "GET", cache: "no-store" });
+  const resp = await fetchFn(`${manifestUrl}?t=${Date.now()}`, { method: "GET", cache: "no-store" });
   if (!resp.ok) {
     throw new Error(`检查更新失败 (HTTP ${resp.status})`);
   }
   const data = await resp.json();
   const updates = data?.addons?.[PLUGIN_ID]?.updates;
-  if (!Array.isArray(updates) || !updates.length) {
-    return { hasUpdate: false, latestVersion: PLUGIN_VERSION, updateLink: "", updateHash: "" };
+  return Array.isArray(updates) ? updates : [];
+}
+
+async function fetchLatestUpdateInfo(channel = null) {
+  const activeChannel = channel || loadUpdateChannel();
+  let updates = [];
+  if (activeChannel === "beta") {
+    const [stableRes, betaRes] = await Promise.allSettled([
+      fetchManifestUpdatesList(UPDATE_MANIFEST_URL),
+      fetchManifestUpdatesList(UPDATE_BETA_MANIFEST_URL)
+    ]);
+    if (stableRes.status === "fulfilled") updates.push(...stableRes.value);
+    if (betaRes.status === "fulfilled") updates.push(...betaRes.value);
+    if (!updates.length && stableRes.status === "rejected" && betaRes.status === "rejected") {
+      throw betaRes.reason || stableRes.reason;
+    }
+  } else {
+    updates = await fetchManifestUpdatesList(UPDATE_MANIFEST_URL);
+  }
+
+  if (!updates.length) {
+    return { hasUpdate: false, latestVersion: PLUGIN_VERSION, updateLink: "", updateHash: "", channel: activeChannel };
   }
   let latest = updates[0];
   for (let i = 1; i < updates.length; i++) {
@@ -1571,7 +1626,8 @@ async function fetchLatestUpdateInfo() {
     hasUpdate,
     latestVersion,
     updateLink: String(latest?.update_link || ""),
-    updateHash: String(latest?.update_hash || "")
+    updateHash: String(latest?.update_hash || ""),
+    channel: activeChannel
   };
 }
 
@@ -2948,9 +3004,17 @@ class LectorReaderController {
     this._pointerDownPos = null;
     this._zoomObserver = null;
     this._zoomRedrawTimer = null;
+    this._zoomRetryTimer = null;
     this._boundResize = null;
+    this._boundEventBusTextLayer = null;
+    this._boundEventBusScale = null;
+    this._attachedEventBus = null;
     this._lastPageDims = "";
     this._scrollAnimRaf = null;
+    this.isScrolledAway = false;
+    this._scrollAwayEl = null;
+    this._boundScrollAway = null;
+    this._scrollAwayRaf = null;
 
     // In-memory cache backed by persistent SQLite cache on LectorDaemon
     this.chunkCache = new Map();
@@ -3414,11 +3478,34 @@ class LectorReaderController {
     return { domain, entries, notes };
   }
 
+  getTotalPdfPages() {
+    try {
+      const app = this.primaryWin?.PDFViewerApplication;
+      const n = Number(app?.pagesCount || app?.pdfViewer?.pagesCount || app?.pdfDocument?.numPages || 0);
+      if (Number.isFinite(n) && n > 0) {
+        this.totalPages = n;
+        return n;
+      }
+    } catch (_) {}
+    try {
+      const pDoc = this.primaryDoc;
+      if (pDoc) {
+        const allPages = pDoc.querySelectorAll(".page").length;
+        if (allPages > 0) {
+          this.totalPages = Math.max(this.totalPages || 0, allPages);
+          return this.totalPages;
+        }
+      }
+    } catch (_) {}
+    return this.totalPages || 0;
+  }
+
   async extractOpeningPdfExcerpt() {
+    const knownPages = this.getTotalPdfPages();
     try {
       const pdfDoc = this.primaryWin?.PDFViewerApplication?.pdfDocument;
       if (pdfDoc && typeof pdfDoc.getPage === "function") {
-        const pageCount = Number(pdfDoc.numPages) || 0;
+        const pageCount = Number(pdfDoc.numPages) || knownPages || 0;
         const maxPages = Math.min(2, pageCount || 1);
         const chunks = [];
         for (let p = 1; p <= maxPages; p++) {
@@ -3442,16 +3529,17 @@ class LectorReaderController {
     try {
       const pDoc = this.primaryDoc;
       if (pDoc) {
-        const pages = pDoc.querySelectorAll(".page .textLayer");
+        const textLayers = pDoc.querySelectorAll(".page .textLayer");
         const chunks = [];
-        for (let i = 0; i < Math.min(2, pages.length); i++) {
-          const t = (pages[i].textContent || "").trim();
+        for (let i = 0; i < Math.min(2, textLayers.length); i++) {
+          const t = (textLayers[i].textContent || "").trim();
           if (t) chunks.push(t);
         }
-        return { excerpt: chunks.join("\n\n").slice(0, 3500), pageCount: pages.length };
+        const realPageCount = this.getTotalPdfPages() || pDoc.querySelectorAll(".page").length || 0;
+        return { excerpt: chunks.join("\n\n").slice(0, 3500), pageCount: realPageCount };
       }
     } catch (_) {}
-    return { excerpt: "", pageCount: 0 };
+    return { excerpt: "", pageCount: knownPages || 0 };
   }
 
   async ensureGlossaryLoaded(forceRefresh = false) {
@@ -3927,9 +4015,12 @@ class LectorReaderController {
     this.updateEntryButtonsState();
     await this.ensurePaperInfo();
     this.injectUIStyles();
+    this.getTotalPdfPages();
     this.mountFloatingCard();
+    this.openAskPanel("last");
     this.attachPDFInteractions();
     this.attachZoomWatcher();
+    this.attachScrollAwayWatcher();
     this.attachGlobalShortcut();
     this.maybeCheckForUpdatesSilently();
 
@@ -3948,7 +4039,9 @@ class LectorReaderController {
         )
         .then((res) => {
           this.glossary = res.glossary || "";
-          this.totalPages = res.pageCount || this.totalPages || 0;
+          const realPages = this.getTotalPdfPages();
+          if (realPages > 0) this.totalPages = realPages;
+          else if (res.pageCount) this.totalPages = Math.max(this.totalPages || 0, Number(res.pageCount) || 0);
           this.updatePositionDisplay();
           if (this.askPanelEl && this.sidebarMode === "glossary" && !this.glossaryEditing) {
             this.renderAskPanelContent(false);
@@ -4049,8 +4142,10 @@ class LectorReaderController {
 
   disable() {
     this.enabled = false;
+    this.isScrolledAway = false;
     this.exitFixSelectionMode();
     this.detachZoomWatcher();
+    this.detachScrollAwayWatcher();
     this.clearHoverOverlay();
     this.clearAnchorPreviewOverlay();
     this.clearInlineBubble();
@@ -4089,15 +4184,39 @@ class LectorReaderController {
     const viewer = pDoc.getElementById("viewer") || pDoc.body;
     if (!viewer) return;
 
-    const scheduleRedraw = () => {
+    const scheduleRedraw = (delayMs = 90) => {
       if (!this.enabled || !this.activeSentenceText) return;
       if (this._zoomRedrawTimer) pWin.clearTimeout(this._zoomRedrawTimer);
       this._zoomRedrawTimer = pWin.setTimeout(() => {
         this._zoomRedrawTimer = null;
-        this.restoreOverlaysAfterZoomOrRender();
-      }, 130);
+        this.restoreOverlaysAfterZoomOrRender(0);
+      }, delayMs);
     };
 
+    // 1. Official PDF.js EventBus hooks (fires the exact moment zoom/textLayer finishes!)
+    try {
+      const bus = pWin.PDFViewerApplication?.eventBus;
+      if (bus && typeof bus.on === "function") {
+        this._attachedEventBus = bus;
+        this._boundEventBusTextLayer = (ev) => {
+          if (!this.enabled || !this.activeSentenceText) return;
+          const activePage = this.activePageNumber || this.pageIndex?.pageNumber || 1;
+          if (!ev?.pageNumber || Number(ev.pageNumber) === Number(activePage)) {
+            scheduleRedraw(40);
+          }
+        };
+        this._boundEventBusScale = () => {
+          if (!this.enabled || !this.activeSentenceText) return;
+          this._lastPageDims = "";
+          scheduleRedraw(140);
+        };
+        bus.on("textlayerrendered", this._boundEventBusTextLayer);
+        bus.on("pagerendered", this._boundEventBusTextLayer);
+        bus.on("scalechanging", this._boundEventBusScale);
+      }
+    } catch (_) {}
+
+    // 2. MutationObserver fallback (watches #viewer --scale-factor, .page resize, .textLayer span population & bubble removal)
     try {
       const MO = pWin.MutationObserver || MutationObserver;
       this._zoomObserver = new MO((mutations) => {
@@ -4114,22 +4233,26 @@ class LectorReaderController {
           ) {
             continue;
           }
-          if (m.type === "attributes" && target?.classList?.contains?.("page")) {
-            scheduleRedraw();
+          if (m.type === "attributes" && (target === viewer || target?.classList?.contains?.("page"))) {
+            scheduleRedraw(120);
             return;
           }
           if (m.type === "childList") {
+            if (target?.classList?.contains?.("textLayer") && m.addedNodes.length > 0) {
+              scheduleRedraw(60);
+              return;
+            }
             for (let j = 0; j < m.addedNodes.length; j++) {
               const n = m.addedNodes[j];
               if (n?.classList?.contains?.("textLayer") || n?.classList?.contains?.("canvasWrapper")) {
-                scheduleRedraw();
+                scheduleRedraw(90);
                 return;
               }
             }
             for (let j = 0; j < m.removedNodes.length; j++) {
               const n = m.removedNodes[j];
               if (n?.classList?.contains?.("lector-overlay-layer") || n?.classList?.contains?.("lector-inline-bubble")) {
-                scheduleRedraw();
+                scheduleRedraw(120);
                 return;
               }
             }
@@ -4144,11 +4267,29 @@ class LectorReaderController {
       });
     } catch (_) {}
 
-    this._boundResize = () => scheduleRedraw();
+    this._boundResize = () => {
+      this._lastPageDims = "";
+      scheduleRedraw(120);
+    };
     pWin.addEventListener("resize", this._boundResize);
   }
 
   detachZoomWatcher() {
+    if (this._attachedEventBus && typeof this._attachedEventBus.off === "function") {
+      try {
+        if (this._boundEventBusTextLayer) {
+          this._attachedEventBus.off("textlayerrendered", this._boundEventBusTextLayer);
+          this._attachedEventBus.off("pagerendered", this._boundEventBusTextLayer);
+        }
+        if (this._boundEventBusScale) {
+          this._attachedEventBus.off("scalechanging", this._boundEventBusScale);
+        }
+      } catch (_) {}
+    }
+    this._attachedEventBus = null;
+    this._boundEventBusTextLayer = null;
+    this._boundEventBusScale = null;
+
     if (this._zoomObserver) {
       try {
         this._zoomObserver.disconnect();
@@ -4159,23 +4300,141 @@ class LectorReaderController {
       this.primaryWin.clearTimeout(this._zoomRedrawTimer);
       this._zoomRedrawTimer = null;
     }
+    if (this._zoomRetryTimer && this.primaryWin) {
+      this.primaryWin.clearTimeout(this._zoomRetryTimer);
+      this._zoomRetryTimer = null;
+    }
     if (this._boundResize && this.primaryWin) {
       this.primaryWin.removeEventListener("resize", this._boundResize);
       this._boundResize = null;
     }
   }
 
-  restoreOverlaysAfterZoomOrRender() {
-    if (!this.enabled || !this.activeSentenceText) return;
+  attachScrollAwayWatcher() {
+    this.detachScrollAwayWatcher();
+    const pDoc = this.primaryDoc;
+    const pWin = this.primaryWin;
+    if (!pDoc || !pWin) return;
+    const container =
+      pDoc.getElementById("viewerContainer") ||
+      this.findScrollContainer(pDoc.querySelector(".page"));
+    if (!container) return;
+
+    this._scrollAwayEl = container;
+    this._boundScrollAway = () => {
+      if (!this.enabled || !this.activeSentenceText) return;
+      if (this._scrollAwayRaf) return;
+      this._scrollAwayRaf = pWin.requestAnimationFrame(() => {
+        this._scrollAwayRaf = null;
+        this.checkActiveSentenceVisibility();
+      });
+    };
+    container.addEventListener("scroll", this._boundScrollAway, { passive: true });
+  }
+
+  detachScrollAwayWatcher() {
+    if (this._scrollAwayRaf && this.primaryWin) {
+      try { this.primaryWin.cancelAnimationFrame(this._scrollAwayRaf); } catch (_) {}
+      this._scrollAwayRaf = null;
+    }
+    if (this._scrollAwayEl && this._boundScrollAway) {
+      try { this._scrollAwayEl.removeEventListener("scroll", this._boundScrollAway); } catch (_) {}
+    }
+    this._scrollAwayEl = null;
+    this._boundScrollAway = null;
+  }
+
+  checkActiveSentenceVisibility() {
+    if (!this.enabled || !this.activeSentenceText) {
+      if (this.isScrolledAway) {
+        this.isScrolledAway = false;
+        this.updateReturnPillUI();
+      }
+      return;
+    }
     const pDoc = this.primaryDoc;
     if (!pDoc) return;
+    const targetPageNum = this.activePageNumber || this.pageIndex?.pageNumber || 1;
+    const pageEl =
+      (this.activeSentenceObj?.pageEl?.isConnected ? this.activeSentenceObj.pageEl : null) ||
+      pDoc.querySelector(`.page[data-page-number="${targetPageNum}"]`);
+    const scrollEl = this._scrollAwayEl?.isConnected ? this._scrollAwayEl : this.findScrollContainer(pageEl);
+    if (!pageEl || !scrollEl) return;
+
+    const sRect = scrollEl.getBoundingClientRect();
+    const pRect = pageEl.getBoundingClientRect();
+    let away = false;
+
+    if (pRect.bottom < sRect.top + 16 || pRect.top > sRect.bottom - 16) {
+      away = true;
+    } else if (this.activeSentenceRects && this.activeSentenceRects.length > 0 && pageEl.offsetHeight > 0) {
+      const scaleY = pRect.height / pageEl.offsetHeight;
+      let minTop = Infinity;
+      let maxBot = -Infinity;
+      for (let i = 0; i < this.activeSentenceRects.length; i++) {
+        const r = this.activeSentenceRects[i];
+        if (r.top < minTop) minTop = r.top;
+        if (r.top + r.height > maxBot) maxBot = r.top + r.height;
+      }
+      if (isFinite(minTop)) {
+        const absTop = pRect.top + minTop * scaleY;
+        const absBot = pRect.top + maxBot * scaleY;
+        if (absBot < sRect.top + 14 || absTop > sRect.bottom - 24) {
+          away = true;
+        }
+      }
+    }
+
+    if (away !== this.isScrolledAway) {
+      this.isScrolledAway = away;
+      this.updateReturnPillUI();
+    }
+  }
+
+  updateReturnPillUI() {
+    const pill = this.cardEl?.querySelector("#lector-return-pill");
+    if (!pill) return;
+    if (this.isScrolledAway && this.activeSentenceText) {
+      const pageNum = this.activePageNumber || this.pageIndex?.pageNumber || 1;
+      const sentNum = Math.max(1, (this.currentSentenceIdx >= 0 ? this.currentSentenceIdx + 1 : 1));
+      pill.style.display = "inline-flex";
+      const meta = pill.querySelector("[data-ret-meta]");
+      if (meta) meta.textContent = `P.${pageNum} · 第 ${sentNum} 句`;
+    } else {
+      pill.style.display = "none";
+    }
+  }
+
+  restoreOverlaysAfterZoomOrRender(attempt = 0) {
+    if (!this.enabled || !this.activeSentenceText) return;
+    const pDoc = this.primaryDoc;
+    const pWin = this.primaryWin;
+    if (!pDoc) return;
+
+    if (this._zoomRetryTimer && pWin) {
+      pWin.clearTimeout(this._zoomRetryTimer);
+      this._zoomRetryTimer = null;
+    }
 
     const targetPageNum = this.activePageNumber || this.pageIndex?.pageNumber || 1;
     const pageEl = pDoc.querySelector(`.page[data-page-number="${targetPageNum}"]`);
     if (!pageEl) return;
 
+    const scheduleRetry = () => {
+      if (attempt < 16 && pWin && this.enabled) {
+        this._zoomRetryTimer = pWin.setTimeout(() => {
+          this._zoomRetryTimer = null;
+          this.restoreOverlaysAfterZoomOrRender(attempt + 1);
+        }, 120);
+      }
+    };
+
     const textLayer = pageEl.querySelector(".textLayer");
-    if (!textLayer || !textLayer.childNodes.length) return;
+    if (!textLayer || !textLayer.childNodes.length) {
+      // PDF.js is still asynchronously rebuilding textLayer after zoom -> retry until ready!
+      scheduleRetry();
+      return;
+    }
 
     const dims = `${pageEl.offsetWidth}x${pageEl.offsetHeight}`;
     const overlayMissing = !pageEl.querySelector(".lector-overlay-layer");
@@ -4184,11 +4443,14 @@ class LectorReaderController {
     if (!overlayMissing && !bubbleMissing && dims === this._lastPageDims) {
       return;
     }
-    this._lastPageDims = dims;
 
     // Force-rebuild index against the newly zoomed/rendered textLayer spans and redraw 0ms from cached chunks!
     const idxObj = this.getOrBuildPageIndex(pageEl, true);
-    if (!idxObj || !idxObj.sentences.length) return;
+    if (!idxObj || !idxObj.sentences.length) {
+      scheduleRetry();
+      return;
+    }
+    this._lastPageDims = dims;
     this.pageIndex = idxObj;
 
     let matchIdx = idxObj.sentences.findIndex((s) => s.text === this.activeSentenceText);
@@ -4210,7 +4472,10 @@ class LectorReaderController {
         };
       }
     }
-    if (!sentObj) return;
+    if (!sentObj) {
+      scheduleRetry();
+      return;
+    }
 
     if (matchIdx >= 0) this.currentSentenceIdx = matchIdx;
     this.activeSentenceObj = sentObj;
@@ -4221,6 +4486,7 @@ class LectorReaderController {
       this.drawNeutralSentenceHighlight(sentObj, false);
     }
     this.renderTranslationOutput();
+    this.checkActiveSentenceVisibility();
   }
 
   // MARK: - Minimalist Styles + Static Tailwind v4 Stylesheet Injection
@@ -4322,27 +4588,59 @@ class LectorReaderController {
       }
       #lector-floating-card {
         position: fixed;
-        bottom: 14px;
+        bottom: 16px;
         left: 50%;
         transform: translateX(-50%);
-        width: min(760px, calc(100vw - 44px));
-        background: rgba(255, 255, 255, 0.96);
-        color: #111827;
-        border: 1px solid rgba(17, 24, 39, 0.13);
-        border-radius: 14px;
-        box-shadow: 0 12px 34px rgba(0, 0, 0, 0.16);
-        backdrop-filter: blur(14px);
+        width: min(700px, calc(100vw - 44px));
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 14px;
+        background: transparent;
+        border: none;
+        box-shadow: none;
+        pointer-events: none;
         z-index: 99999;
-        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
-        font-size: 13.5px;
-        line-height: 1.65;
-        overflow: hidden;
-        transition: width 0.16s ease, left 0.14s ease;
+        transition: left 0.14s ease;
       }
       #lector-floating-card.lector-compact-bar {
         width: max-content;
         max-width: calc(100vw - 44px);
+        gap: 12px;
+      }
+      #lector-dock-shell {
+        width: 100%;
+        background: var(--lector-bg-popover);
+        color: var(--lector-text);
+        border: 1px solid var(--lector-border);
+        border-radius: 13px;
+        box-shadow: var(--lector-shadow-popover);
+        overflow: hidden;
+        pointer-events: auto;
+      }
+      #lector-floating-card.lector-compact-bar #lector-dock-shell {
+        width: max-content;
         border-radius: 12px;
+      }
+      #lector-return-pill {
+        pointer-events: auto;
+        display: none;
+        align-items: center;
+        gap: 6px;
+        height: 30px;
+        padding: 0 12px;
+        border-radius: 999px;
+        border: 1px solid var(--lector-border);
+        background: var(--lector-bg-popover);
+        color: var(--lector-text);
+        box-shadow: var(--lector-shadow-popover);
+        font-size: 12px;
+        font-weight: 500;
+        cursor: pointer;
+        transition: border-color 0.14s ease, transform 0.14s ease;
+      }
+      #lector-return-pill:hover {
+        border-color: var(--lector-border-focus);
       }
       #lector-ask-panel {
         position: fixed;
@@ -4429,14 +4727,14 @@ class LectorReaderController {
       .lector-pos-pill:hover { opacity: 0.85; }
       .lector-pos-sep { opacity: 0.35; }
       .lector-pos-strong { font-weight: 600; color: #2563EB; }
-      .lector-body { position: relative; padding: 11px 14px 13px; max-height: 30vh; overflow-y: auto; }
+      .lector-body { position: relative; padding: 12px 16px 14px; max-height: 30vh; overflow-y: auto; }
       .lector-sub-toolbar {
         position: absolute;
-        right: 10px;
-        bottom: 8px;
+        right: 12px;
+        bottom: 10px;
         opacity: 0;
         pointer-events: none;
-        transform: translateY(2px);
+        transform: translateY(3px);
         transition: opacity 0.14s ease, transform 0.14s ease;
         z-index: 5;
       }
@@ -4448,13 +4746,12 @@ class LectorReaderController {
       .lector-sub-toolbar-inner {
         display: inline-flex;
         align-items: center;
-        gap: 3px;
-        padding: 3px 5px;
+        gap: 2px;
+        padding: 2px;
         border-radius: 8px;
-        background: rgba(255, 255, 255, 0.96);
-        border: 1px solid rgba(17, 24, 39, 0.13);
-        box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
-        backdrop-filter: blur(10px);
+        background: var(--lector-bg-popover);
+        border: 1px solid var(--lector-border);
+        box-shadow: var(--lector-shadow-popover);
       }
       .lector-ask-ai-prose {
         font-size: 14px;
@@ -4601,33 +4898,21 @@ class LectorReaderController {
       .lector-muted { color: var(--lector-text-muted); font-size: 11.5px; }
       #lector-jump-menu {
         position: fixed;
-        bottom: 66px;
+        bottom: 70px;
         left: 50%;
         transform: translateX(-50%);
-        width: min(560px, calc(100vw - 60px));
+        width: min(480px, calc(100vw - 60px));
         max-height: 44vh;
-        background: rgba(255, 255, 255, 0.98);
-        color: #111827;
-        border: 1px solid rgba(17, 24, 39, 0.14);
+        background: var(--lector-bg-popover);
+        color: var(--lector-text);
+        border: 1px solid var(--lector-border);
         border-radius: 12px;
-        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.2);
+        box-shadow: var(--lector-shadow-popover);
         z-index: 100001;
-        padding: 10px;
-        overflow-y: auto;
-        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
-        font-size: 12px;
-      }
-      .lector-jump-item {
+        overflow: hidden;
         display: flex;
-        gap: 8px;
-        align-items: baseline;
-        padding: 6px 8px;
-        border-radius: 7px;
-        cursor: pointer;
-        line-height: 1.45;
+        flex-direction: column;
       }
-      .lector-jump-item:hover { background: rgba(37, 99, 235, 0.08); }
-      .lector-jump-item.active { background: rgba(37, 99, 235, 0.15); font-weight: 600; }
       #lector-fix-banner {
         position: fixed;
         top: 52px;
@@ -4658,11 +4943,6 @@ class LectorReaderController {
       }
       #lector-fix-banner button:hover { background: rgba(255, 255, 255, 0.34); }
       @media (prefers-color-scheme: dark) {
-        #lector-floating-card, #lector-jump-menu {
-          background: rgba(28, 30, 36, 0.97) !important;
-          color: #F3F4F6 !important;
-          border-color: rgba(255, 255, 255, 0.16) !important;
-        }
         .lector-skeleton-bar {
           background: linear-gradient(90deg, rgba(255, 255, 255, 0.08) 25%, rgba(255, 255, 255, 0.18) 50%, rgba(255, 255, 255, 0.08) 75%) !important;
           background-size: 200% 100% !important;
@@ -4676,13 +4956,6 @@ class LectorReaderController {
         }
         .lector-loading-dot { background: #60A5FA !important; }
         .lector-btn { background: rgba(255, 255, 255, 0.09); color: #F3F4F6; }
-        .lector-pos-pill { background: rgba(255, 255, 255, 0.07); color: #F3F4F6; }
-        .lector-jump-item:hover { background: rgba(255, 255, 255, 0.08); }
-        .lector-sub-toolbar-inner {
-          background: rgba(34, 37, 45, 0.96);
-          border-color: rgba(255, 255, 255, 0.16);
-          box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
-        }
       }
     `;
     rDoc.head.appendChild(style);
@@ -5028,6 +5301,8 @@ class LectorReaderController {
       if (layer) {
         this.scrollSentenceRectsToUpperMiddle(this.activeSentenceObj.pageEl, this.activeSentenceRects, true, false);
         this.pulseActiveGutter();
+        this.isScrolledAway = false;
+        this.updateReturnPillUI();
         return;
       }
     }
@@ -5170,6 +5445,11 @@ class LectorReaderController {
     this._lastPageDims = `${sent.pageEl.offsetWidth}x${sent.pageEl.offsetHeight}`;
 
     this.updatePositionDisplay();
+    this.isScrolledAway = false;
+    this.updateReturnPillUI();
+    if (!this._scrollAwayEl || !this._scrollAwayEl.isConnected) {
+      this.attachScrollAwayWatcher();
+    }
     this.persistCurrentProgress();
     this.drawNeutralSentenceHighlight(sent, true, forceScrollToCenter);
     if (this.askPanelEl && this.sidebarMode === "ask") this.renderAskPanelContent();
@@ -6360,8 +6640,15 @@ class LectorReaderController {
     const inner = doc.createElement("div");
     inner.className = isSubtitle ? "lector-sub-toolbar-inner" : "lector-hover-toolbar-inner";
 
+    const btnBase = isSubtitle
+      ? "h-[24px] px-2 rounded-[6px] border-0 bg-transparent text-lector-secondary hover:bg-lector-hover hover:text-lector-text text-[11.5px] cursor-pointer transition-colors"
+      : "lector-ht-btn";
+    const btnPrimary = isSubtitle
+      ? "h-[24px] px-2 rounded-[6px] border-0 bg-lector-accent-soft text-lector-accent text-[11.5px] font-medium cursor-pointer"
+      : "lector-ht-btn lector-ht-btn-primary";
+
     const askBtn = doc.createElement("button");
-    askBtn.className = isSubtitle ? "lector-btn lector-btn-active" : "lector-ht-btn lector-ht-btn-primary";
+    askBtn.className = btnPrimary;
     askBtn.textContent = "询问";
     askBtn.title = "针对这句话提问，并可一键生成精简 Zotero 注释";
     askBtn.onclick = (ev) => {
@@ -6369,17 +6656,26 @@ class LectorReaderController {
       this.openAskPanel();
     };
 
+    const retransBtn = doc.createElement("button");
+    retransBtn.className = btnBase;
+    retransBtn.textContent = "重译";
+    retransBtn.title = "重新翻译当前句";
+    retransBtn.onclick = (ev) => {
+      ev.stopPropagation();
+      this.retranslateCurrent();
+    };
+
     const fixBtn = doc.createElement("button");
-    fixBtn.className = isSubtitle ? "lector-btn" : "lector-ht-btn";
-    fixBtn.textContent = "修句";
-    fixBtn.title = "在 PDF 上拖选正确句子范围（自动修补分块并收集样本）";
+    fixBtn.className = btnBase;
+    fixBtn.textContent = "重选范围";
+    fixBtn.title = "断句有误时，在 PDF 上重新拖选正确的句子范围";
     fixBtn.onclick = (ev) => {
       ev.stopPropagation();
       this.enterFixSelectionMode();
     };
 
     const copyBtn = doc.createElement("button");
-    copyBtn.className = isSubtitle ? "lector-btn" : "lector-ht-btn";
+    copyBtn.className = btnBase;
     copyBtn.textContent = "复制";
     copyBtn.title = "复制译文";
     copyBtn.onclick = (ev) => {
@@ -6387,7 +6683,7 @@ class LectorReaderController {
       this.copyCurrentTranslation(copyBtn);
     };
 
-    inner.append(askBtn, fixBtn, copyBtn);
+    inner.append(askBtn, retransBtn, fixBtn, copyBtn);
     wrap.appendChild(inner);
     return wrap;
   }
@@ -6487,57 +6783,50 @@ class LectorReaderController {
 
     const menu = rDoc.createElement("div");
     menu.id = "lector-jump-menu";
+    menu.className = "lector-scope";
+    menu.style.bottom = this.displayMode === "subtitle" ? "168px" : "70px";
 
     const header = rDoc.createElement("div");
-    header.style.cssText = "display:flex;align-items:center;gap:6px;margin-bottom:8px;";
-
-    const prevPageBtn = rDoc.createElement("button");
-    prevPageBtn.className = "lector-btn";
-    prevPageBtn.textContent = "◀ 上一页";
-    prevPageBtn.onclick = () => this.jumpMenuSwitchPage(idxObj.pageNumber - 1);
-
-    const title = rDoc.createElement("strong");
-    title.style.fontSize = "12px";
-    title.textContent = `第 ${idxObj.pageNumber} 页（${idxObj.sentences.length} 句）`;
-
-    const nextPageBtn = rDoc.createElement("button");
-    nextPageBtn.className = "lector-btn";
-    nextPageBtn.textContent = "下一页 ▶";
-    nextPageBtn.onclick = () => this.jumpMenuSwitchPage(idxObj.pageNumber + 1);
-
-    const spacer = rDoc.createElement("span");
-    spacer.style.marginLeft = "auto";
-
-    const closeBtn = rDoc.createElement("button");
-    closeBtn.className = "lector-btn";
-    closeBtn.textContent = "✕";
-    closeBtn.onclick = () => this.closeJumpMenu();
-
-    header.append(prevPageBtn, title, nextPageBtn, spacer, closeBtn);
+    header.className = "h-[36px] shrink-0 px-3 border-b border-lector-hairline flex items-center justify-between gap-2 text-[12px] select-none";
+    header.innerHTML = `
+      <div class="inline-flex items-center gap-1">
+        <button id="ljm-prev" class="${LECTOR_CLS.btnGhost} h-[24px] px-1.5 text-[11.5px]">${LECTOR_SVG.prev}<span>上页</span></button>
+        <span class="font-medium text-lector-text px-1">第 ${idxObj.pageNumber} 页 <span class="text-lector-muted font-normal">(${idxObj.sentences.length} 句)</span></span>
+        <button id="ljm-next" class="${LECTOR_CLS.btnGhost} h-[24px] px-1.5 text-[11.5px]"><span>下页</span>${LECTOR_SVG.next}</button>
+      </div>
+      <button id="ljm-close" class="${LECTOR_CLS.btnIcon}" title="关闭">${LECTOR_SVG.close}</button>
+    `;
+    header.querySelector("#ljm-prev").onclick = () => this.jumpMenuSwitchPage(idxObj.pageNumber - 1);
+    header.querySelector("#ljm-next").onclick = () => this.jumpMenuSwitchPage(idxObj.pageNumber + 1);
+    header.querySelector("#ljm-close").onclick = () => this.closeJumpMenu();
     menu.appendChild(header);
 
+    const list = rDoc.createElement("div");
+    list.className = "p-1.5 overflow-y-auto space-y-0.5";
+
     idxObj.sentences.forEach((sent, sIdx) => {
-      const row = rDoc.createElement("div");
       const isCurrent = this.pageIndex && this.pageIndex.pageNumber === idxObj.pageNumber && this.currentSentenceIdx === sIdx;
-      row.className = isCurrent ? "lector-jump-item active" : "lector-jump-item";
+      const row = rDoc.createElement("button");
+      row.className = `w-full px-2.5 py-2 rounded-[7px] border-0 flex items-baseline gap-2 text-left text-[12px] cursor-pointer transition-colors ${isCurrent ? "bg-lector-accent-soft text-lector-text font-medium" : "bg-transparent text-lector-secondary hover:bg-lector-hover hover:text-lector-text"}`;
 
       const num = rDoc.createElement("span");
-      num.className = "lector-muted";
-      num.style.minWidth = "20px";
+      num.className = "font-mono-code text-[11px] text-lector-muted shrink-0";
       num.textContent = `${sIdx + 1}.`;
 
       const preview = rDoc.createElement("span");
+      preview.className = "truncate font-serif-paper";
       preview.textContent = sent.text.length > 105 ? sent.text.slice(0, 105) + "…" : sent.text;
 
       row.append(num, preview);
       row.onclick = () => {
         this.closeJumpMenu();
         this.pageIndex = idxObj;
-        this.activateSentence(sIdx);
+        this.activateSentence(sIdx, true);
       };
-      menu.appendChild(row);
+      list.appendChild(row);
     });
 
+    menu.appendChild(list);
     rDoc.body.appendChild(menu);
     this.jumpMenuEl = menu;
   }
@@ -6564,7 +6853,7 @@ class LectorReaderController {
     tryOpen(0);
   }
 
-  // MARK: - Floating Control Bar & Dual Display Mode
+  // MARK: - Floating Reading Navigation Dock (Option B: Stacked Return Pill + Top Full-Paper Progress Line)
 
   mountFloatingCard() {
     const rDoc = this.readerDoc;
@@ -6573,119 +6862,110 @@ class LectorReaderController {
 
     const card = rDoc.createElement("div");
     card.id = "lector-floating-card";
+    card.className = "lector-scope";
     rDoc.body.appendChild(card);
     this.cardEl = card;
     this.renderCardShell();
   }
 
-  toggleDisplayMode() {
-    const nextMode = this.displayMode === "subtitle" ? "inline" : "subtitle";
-    this.saveDisplayMode(nextMode);
+  setDisplayMode(mode) {
+    const clean = mode === "subtitle" ? "subtitle" : "inline";
+    if (clean === this.displayMode) return;
+    this.saveDisplayMode(clean);
+    this.closeJumpMenu();
     this.renderCardShell();
     this.renderTranslationOutput();
+  }
+
+  toggleDisplayMode() {
+    this.setDisplayMode(this.displayMode === "subtitle" ? "inline" : "subtitle");
   }
 
   updatePositionDisplay() {
     const posBtn = this.cardEl?.querySelector("#lector-step-counter");
     const progressFill = this.cardEl?.querySelector("#lector-progress-fill");
+    const progressTrack = this.cardEl?.querySelector("#lector-progress-track");
     if (!posBtn) return;
 
     if (this.pageIndex && this.currentSentenceIdx >= 0) {
-      const pageTotal = this.totalPages ? ` / ${this.totalPages}` : "";
+      const curPage = this.pageIndex.pageNumber || 1;
+      const realTotalPages = Math.max(this.getTotalPdfPages(), curPage);
       const sentTotal = this.pageIndex.sentences.length;
       const sentNum = this.currentSentenceIdx + 1;
+      const pageTotalHtml = realTotalPages > 0 ? `<span class="text-lector-muted">/${realTotalPages}</span>` : "";
 
       posBtn.innerHTML =
-        `<span>第 ${this.pageIndex.pageNumber}<span class="lector-muted">${pageTotal}</span> 页</span>` +
-        `<span class="lector-pos-sep">·</span>` +
-        `<span>第 <span class="lector-pos-strong">${sentNum}</span><span class="lector-muted"> / ${sentTotal}</span> 句 ▾</span>`;
+        `<span class="font-mono-code">第 ${curPage}${pageTotalHtml} 页</span>` +
+        `<span class="text-lector-muted">·</span>` +
+        `<span class="font-mono-code">第 <span class="text-lector-accent font-semibold">${sentNum}</span><span class="text-lector-muted">/${sentTotal}</span> 句</span>` +
+        `<span class="text-lector-muted">${LECTOR_SVG.chevron}</span>`;
 
-      if (progressFill && sentTotal > 0) {
-        progressFill.style.width = `${Math.round((sentNum / sentTotal) * 100)}%`;
+      if (progressFill && realTotalPages > 0) {
+        const pageFrac = sentTotal > 0 ? Math.min(1, sentNum / sentTotal) : 0;
+        const wholePct = Math.max(1, Math.min(100, Math.round((((curPage - 1) + pageFrac) / realTotalPages) * 1000) / 10));
+        progressFill.style.width = `${wholePct}%`;
+        if (progressTrack) progressTrack.title = `全文阅读进度 ${Math.round(wholePct)}%`;
       }
     } else {
-      posBtn.textContent = "选句 ▾";
+      posBtn.innerHTML = `<span class="text-lector-secondary">本页句子</span><span class="text-lector-muted">${LECTOR_SVG.chevron}</span>`;
       if (progressFill) progressFill.style.width = "0%";
     }
+    this.updateReturnPillUI();
   }
 
   renderCardShell() {
     if (!this.cardEl) return;
     const rDoc = this.readerDoc;
     const isInline = this.displayMode === "inline";
-    this.cardEl.className = isInline ? "lector-compact-bar" : "";
+    this.cardEl.className = isInline ? "lector-scope lector-compact-bar" : "lector-scope";
     this.cardEl.innerHTML = "";
 
+    // 1. Independent Floating Return Pill (stacked cleanly 12–14px ABOVE the dock, only visible when scrolled away)
+    const retPill = rDoc.createElement("button");
+    retPill.id = "lector-return-pill";
+    retPill.title = "回到当前伴读句子 (G)";
+    retPill.innerHTML = `
+      <span class="text-lector-accent inline-flex items-center">${LECTOR_SVG.arrowUp}</span>
+      <span>回到当前句</span>
+      <span data-ret-meta class="font-mono-code text-[11px] text-lector-muted"></span>
+    `;
+    retPill.onclick = () => this.locateActiveSentence();
+
+    // 2. Main Dock Shell (Top 2px Full-Paper Progress Line + Centered Nav Row + Optional Subtitle Body)
+    const shell = rDoc.createElement("div");
+    shell.id = "lector-dock-shell";
+
     const track = rDoc.createElement("div");
-    track.className = "lector-progress-track";
+    track.id = "lector-progress-track";
+    track.className = "w-full h-[2px] bg-lector-hairline overflow-hidden shrink-0";
     const fill = rDoc.createElement("div");
-    fill.className = "lector-progress-fill";
     fill.id = "lector-progress-fill";
+    fill.className = "h-full bg-lector-accent transition-[width] duration-200";
+    fill.style.width = "0%";
     track.appendChild(fill);
 
-    const top = rDoc.createElement("div");
-    top.className = "lector-topbar";
+    const navRow = rDoc.createElement("div");
+    navRow.className = `flex items-center justify-center gap-1 h-[36px] px-2 select-none ${isInline ? "" : "border-b border-lector-hairline"}`;
 
     const prevBtn = rDoc.createElement("button");
-    prevBtn.className = "lector-btn";
-    prevBtn.textContent = "◀";
+    prevBtn.className = "inline-flex items-center gap-1 h-[26px] px-2 rounded-[7px] border-0 bg-transparent text-[12px] text-lector-secondary hover:bg-lector-hover hover:text-lector-text cursor-pointer transition-colors whitespace-nowrap";
     prevBtn.title = "上一句 (← / K)";
+    prevBtn.innerHTML = `${LECTOR_SVG.prev}<span>上一句</span>`;
     prevBtn.onclick = () => this.stepSentence(-1);
 
     const posBtn = rDoc.createElement("button");
-    posBtn.className = "lector-pos-pill";
     posBtn.id = "lector-step-counter";
+    posBtn.className = "inline-flex items-center gap-1.5 h-[26px] px-2.5 rounded-[7px] border-0 bg-lector-hover hover:bg-lector-active text-[12px] text-lector-text cursor-pointer transition-colors whitespace-nowrap";
     posBtn.title = "点击展开本页句子目录";
     posBtn.onclick = () => this.toggleJumpMenu();
 
     const nextBtn = rDoc.createElement("button");
-    nextBtn.className = "lector-btn";
-    nextBtn.textContent = "▶";
+    nextBtn.className = "inline-flex items-center gap-1 h-[26px] px-2 rounded-[7px] border-0 bg-transparent text-[12px] text-lector-secondary hover:bg-lector-hover hover:text-lector-text cursor-pointer transition-colors whitespace-nowrap";
     nextBtn.title = "下一句 (→ / J)";
+    nextBtn.innerHTML = `<span>下一句</span>${LECTOR_SVG.next}`;
     nextBtn.onclick = () => this.stepSentence(1);
 
-    const locateBtn = rDoc.createElement("button");
-    locateBtn.className = "lector-btn";
-    locateBtn.textContent = "◎";
-    locateBtn.title = "回到当前句 (G)";
-    locateBtn.onclick = () => this.locateActiveSentence();
-
-    const refreshBtn = rDoc.createElement("button");
-    refreshBtn.className = "lector-btn";
-    refreshBtn.textContent = "↻";
-    refreshBtn.title = "重新翻译当前句";
-    refreshBtn.onclick = () => this.retranslateCurrent();
-
-    const modeBtn = rDoc.createElement("button");
-    modeBtn.className = isInline ? "lector-btn lector-btn-active" : "lector-btn";
-    modeBtn.textContent = isInline ? "句旁" : "字幕";
-    modeBtn.title = isInline ? "当前：句旁跟随（点击切换底部字幕）" : "当前：底部字幕（点击切换句旁跟随）";
-    modeBtn.onclick = () => this.toggleDisplayMode();
-
-    const spacer = rDoc.createElement("span");
-    spacer.style.marginLeft = "auto";
-
-    const askToggleBtn = rDoc.createElement("button");
-    askToggleBtn.id = "lector-ask-toggle-btn";
-    askToggleBtn.className = this.askPanelEl ? "lector-btn lector-btn-active" : "lector-btn";
-    askToggleBtn.style.cssText = "display:inline-flex;align-items:center;gap:4px;";
-    askToggleBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><rect x="1.75" y="2.25" width="12.5" height="11.5" rx="2"/><path d="M10.25 2.5v11"/></svg><span>侧边栏</span>`;
-    askToggleBtn.title = "打开/关闭 Lector 侧边栏（询问 · 注释 · 术语）";
-    askToggleBtn.onclick = () => {
-      if (this.askPanelEl) {
-        this.closeAskPanel();
-      } else {
-        this.openAskPanel("last");
-      }
-    };
-
-    const closeBtn = rDoc.createElement("button");
-    closeBtn.className = "lector-btn";
-    closeBtn.textContent = "✕";
-    closeBtn.title = "关闭 (Esc)";
-    closeBtn.onclick = () => this.disable();
-
-    top.append(prevBtn, posBtn, nextBtn, locateBtn, refreshBtn, modeBtn, spacer, askToggleBtn, closeBtn);
+    navRow.append(prevBtn, posBtn, nextBtn);
 
     const body = rDoc.createElement("div");
     body.className = "lector-body";
@@ -6694,7 +6974,8 @@ class LectorReaderController {
       body.style.display = "none";
     }
 
-    this.cardEl.append(track, top, body);
+    shell.append(track, navRow, body);
+    this.cardEl.append(retPill, shell);
     this.updatePositionDisplay();
   }
 
@@ -6765,7 +7046,7 @@ class LectorReaderController {
 
   openAskPanel(target = "current") {
     if (target === "last") {
-      if (this.sidebarMode === "ask" && this.askTab === "current" && !this.activeSentenceText) {
+      if (this.sidebarMode === "ask" && this.askTab === "current" && !this.activeSentenceText && !this.enabled) {
         this.askTab = "all";
       }
     } else if (target === "annotations" || target === "styles") {
@@ -8258,6 +8539,17 @@ class LectorReaderController {
               </button>
             </div>
 
+            <div class="flex items-center justify-between gap-2 pt-0.5">
+              <div class="min-w-0">
+                <div class="text-[12.5px] font-medium text-lector-text">译文显示位置</div>
+                <div class="text-[11.5px] text-lector-muted">${this.displayMode === "inline" ? "译文紧贴当前句子旁浮出" : "译文固定显示在底部字幕区"}</div>
+              </div>
+              <div class="inline-flex items-center gap-0.5 p-0.5 rounded-[8px] bg-lector-hover shrink-0">
+                <button data-dmode="inline" class="${LECTOR_CLS.segBtn(this.displayMode === "inline")} px-2">句旁</button>
+                <button data-dmode="subtitle" class="${LECTOR_CLS.segBtn(this.displayMode === "subtitle")} px-2">字幕</button>
+              </div>
+            </div>
+
             <div class="space-y-2">
               <div>
                 <div class="text-[12.5px] font-medium text-lector-text">侧栏问答</div>
@@ -8353,6 +8645,13 @@ class LectorReaderController {
         );
       };
 
+      body.querySelectorAll("[data-dmode]").forEach((b) => {
+        b.onclick = () => {
+          this.setDisplayMode(b.getAttribute("data-dmode"));
+          this.renderAskPanelContent(false);
+        };
+      });
+
       body.querySelector("#lsel-ask").onclick = (e) => {
         e.stopPropagation();
         this.openLectorPopover(
@@ -8406,6 +8705,7 @@ class LectorReaderController {
   buildAboutSidebarView(rDoc, main) {
     const hasUpd = !!this.updateInfo?.hasUpdate;
     const latestVer = this.updateInfo?.latestVersion || PLUGIN_VERSION;
+    const channel = loadUpdateChannel();
 
     const header = rDoc.createElement("div");
     header.className = "h-[42px] shrink-0 px-4 border-b border-lector-hairline flex items-center justify-between gap-2";
@@ -8433,6 +8733,17 @@ class LectorReaderController {
         </div>
       </div>
 
+      <div class="py-3 border-b border-lector-hairline flex items-center justify-between gap-2">
+        <div class="min-w-0">
+          <div class="text-[13px]">更新通道</div>
+          <div class="text-[11.5px] text-lector-muted mt-0.5">${channel === "beta" ? "提前接收测试版与新功能" : "仅接收验证过的正式版"}</div>
+        </div>
+        <div class="inline-flex items-center gap-0.5 p-0.5 rounded-[8px] bg-lector-hover shrink-0">
+          <button data-ch="stable" class="${LECTOR_CLS.segBtn(channel === "stable")} px-2">稳定版</button>
+          <button data-ch="beta" class="${LECTOR_CLS.segBtn(channel === "beta")} px-2">尝鲜版</button>
+        </div>
+      </div>
+
       <div class="py-3 border-b border-lector-hairline flex items-center justify-between gap-3">
         <span class="text-[13px]">项目仓库</span>
         <a id="la-repo" href="${escapeHtml(REPO_URL)}" class="font-mono-code text-[12px] text-lector-secondary hover:text-lector-text no-underline cursor-pointer">DikkooXie/lector</a>
@@ -8448,6 +8759,17 @@ class LectorReaderController {
     if (chkBtn) chkBtn.onclick = () => this.checkPluginUpdatesManually();
     const instBtn = body.querySelector("#la-install");
     if (instBtn) instBtn.onclick = () => this.triggerOneClickPluginUpgrade();
+    body.querySelectorAll("[data-ch]").forEach((b) => {
+      b.onclick = () => {
+        const nextCh = b.getAttribute("data-ch");
+        if (nextCh === channel) return;
+        saveUpdateChannel(nextCh);
+        this.updateInfo = null;
+        this.updateStatusMsg = "";
+        this.renderAskPanelContent(false);
+        this.checkPluginUpdatesManually();
+      };
+    });
     body.querySelector("#la-repo").onclick = (e) => {
       e.preventDefault();
       openExternalURL(REPO_URL);
@@ -9163,9 +9485,9 @@ class LectorReaderController {
     ctxBox.className = "px-4 py-3 border-b border-lector-hairline shrink-0 space-y-1.5";
     if (this.pageIndex && this.currentSentenceIdx >= 0 && sentText) {
       const locBtn = rDoc.createElement("button");
-      locBtn.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] border-0 bg-lector-accent-soft text-lector-accent text-[11px] font-medium cursor-pointer hover:opacity-85";
-      locBtn.title = "点击定位回原句";
-      locBtn.textContent = `第 ${this.pageIndex.pageNumber} 页 · 第 ${this.currentSentenceIdx + 1} 句`;
+      locBtn.className = "inline-flex items-center gap-1.5 h-[24px] px-2 rounded-[6px] border-0 bg-lector-accent-soft text-lector-accent text-[11.5px] font-medium cursor-pointer hover:opacity-85 whitespace-nowrap";
+      locBtn.title = "点击回到 PDF 原句位置";
+      locBtn.innerHTML = `${LECTOR_SVG.locate}<span class="font-mono-code">第 ${this.pageIndex.pageNumber} 页 · 第 ${this.currentSentenceIdx + 1} 句</span>`;
       locBtn.onclick = () => this.locateActiveSentence();
       ctxBox.appendChild(locBtn);
     }
