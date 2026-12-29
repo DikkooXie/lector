@@ -1,7 +1,7 @@
 /* global Zotero, Services, Components */
 
 const PLUGIN_ID = "lector@dikkoo.local";
-const PLUGIN_VERSION = "0.5.2";
+const PLUGIN_VERSION = "0.5.3";
 const UPDATE_MANIFEST_URL = "https://raw.githubusercontent.com/DikkooXie/lector/main/update.json";
 const UPDATE_BETA_MANIFEST_URL = "https://raw.githubusercontent.com/DikkooXie/lector/main/update-beta.json";
 const RELEASES_PAGE_URL = "https://github.com/DikkooXie/lector/releases/latest";

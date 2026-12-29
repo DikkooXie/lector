@@ -10,6 +10,13 @@
 
 ---
 
+## v0.5.3（2026-12-29）
+
+- **修复 Zotero 跨沙盒请求异常与上报延迟**（[#14](https://github.com/DikkooXie/lector/issues/14) · PR [#15](https://github.com/DikkooXie/lector/pull/15)）：移除插件向主窗口 `fetch` 传入沙盒 `AbortSignal` 引发的 Gecko 跨 compartment 报错，彻底修复匿名埋点与快捷反馈上报失败问题；新增 4 秒防抖自动聚合上报与 CI 防复发护栏。
+- **数据看板 v2 升级**（[#12](https://github.com/DikkooXie/lector/issues/12) · PR [#13](https://github.com/DikkooXie/lector/pull/13)）：`/admin` 重构为 `总览 / 用户反馈 / 埋点字典与实时流` 三标签布局，新增 `24小时 / 7天 / 30天` 切换、原生 SVG 趋势图、全中文化维度映射与实时事件流；限定 Tailwind v4 仅扫描插件源码，避免后端模板污染插件 CSS。
+
+---
+
 ## v0.5.2（2026-12-29）
 
 - **用户体验改进计划与快捷反馈闭环**（[#8](https://github.com/DikkooXie/lector/issues/8) · PR [#9](https://github.com/DikkooXie/lector/pull/9)）：新增零依赖可无感迁移的 `services/telemetry/` 服务端（`https://lector-api.dikkoo.top`、单文件 SQLite、`/admin` 看板、飞书交互卡片审批一键创建 GitHub Issue）；插件侧新增显眼的首次启用「用户体验改进计划」告知条、「关于」页开关、6 项匿名聚合埋点，以及译文悬浮工具栏/关于页两处免登录快捷反馈弹窗。
