@@ -12,6 +12,105 @@ export const ALLOWED_EVENTS = new Set([
   "update_checked",
 ]);
 
+export const EVENT_CATALOG = [
+  {
+    name: "session_start",
+    label: "开启伴读",
+    trigger: "点击 Zotero 顶部 Lector 按钮或按 ⌥L 开启伴读",
+    fields: ["plugin_version", "zotero_version", "os_platform", "display_mode", "provider_type"],
+    purpose: "统计活跃设备、版本分布、系统平台、展示偏好与主要模型来源",
+  },
+  {
+    name: "session_end",
+    label: "结束伴读（会话汇总）",
+    trigger: "关闭伴读或切走时聚合上报一次（非逐句发送）",
+    fields: ["duration_sec", "sentences_read", "cache_hits", "cache_misses", "mode_switches"],
+    purpose: "衡量用户真实阅读深度（伴读时长、翻句数）与本地译文缓存命中率",
+  },
+  {
+    name: "feature_used",
+    label: "使用核心功能",
+    trigger: "触发询问、写注释、旧注释重新采纳、重译、重选范围或术语表",
+    fields: ["feature"],
+    purpose: "识别高价值功能与低使用功能；其中「重选范围」频次直接反映分句准确率",
+  },
+  {
+    name: "provider_configured",
+    label: "供应商连通测试",
+    trigger: "在「供应商」弹窗内点击测试连接完成时",
+    fields: ["provider_type", "success"],
+    purpose: "排查新用户是否卡在 API Key 或本机 CLI 接入配置阶段",
+  },
+  {
+    name: "error_occurred",
+    label: "功能异常与报错",
+    trigger: "逐句翻译、侧栏问答或注释批量归类请求失败时",
+    fields: ["scene", "error_type", "provider_type"],
+    purpose: "定位高频故障（限流、超时、鉴权失败、CLI 未就绪等）并优先修复",
+  },
+  {
+    name: "update_checked",
+    label: "检查版本更新",
+    trigger: "每 6 小时静默检查或手动检查更新完成时",
+    fields: ["channel", "has_update"],
+    purpose: "观察稳定版 / 尝鲜版通道分布与新版本触达情况",
+  },
+];
+
+export const FEATURE_META = [
+  { id: "ask", label: "侧栏问答", desc: "针对当前句向模型提问" },
+  { id: "add_note", label: "写入 Zotero 注释", desc: "采纳注释建议写入原生高亮/下划线" },
+  { id: "re_adopt", label: "旧注释重新采纳", desc: "批量分类纳管手动旧注释" },
+  { id: "retranslate", label: "重新翻译当前句", desc: "忽略缓存强制重译" },
+  { id: "fix_sentence", label: "重选分句范围", desc: "手动拖选修复漏句或超界（分句晴雨表）" },
+  { id: "glossary", label: "查看术语表", desc: "打开并浏览论文术语对照" },
+];
+
+export const FEATURE_LABELS = Object.fromEntries(FEATURE_META.map((f) => [f.id, f.label]));
+
+export const SCENE_LABELS = {
+  translate: "逐句翻译",
+  ask: "侧栏问答",
+  classify: "注释归类",
+  glossary: "术语提取",
+};
+
+export const ERROR_TYPE_LABELS = {
+  rate_limit: "触发限流",
+  auth: "鉴权或密钥无效",
+  auth_failed: "鉴权或密钥无效",
+  timeout: "请求超时",
+  network: "网络连接异常",
+  quota: "额度不足",
+  cli_not_found: "未检测到本机 CLI",
+  parse: "响应格式解析异常",
+  server: "服务端异常",
+  unknown: "其他异常",
+};
+
+export const DISPLAY_MODE_LABELS = {
+  inline: "句旁浮窗",
+  subtitle: "底部字幕",
+};
+
+export const OS_LABELS = {
+  macos: "macOS",
+  windows: "Windows",
+  linux: "Linux",
+  unknown: "其他系统",
+};
+
+export const PROVIDER_LABELS = {
+  deepseek: "DeepSeek",
+  agy: "Antigravity CLI",
+  codex: "Codex CLI",
+  openai: "OpenAI",
+  openrouter: "OpenRouter",
+  siliconflow: "硅基流动",
+  custom: "自定义 API",
+  unconfigured: "尚未配置",
+};
+
 export const ALLOWED_PROP_KEYS = new Set([
   "duration_sec",
   "sentences_read",
@@ -65,6 +164,15 @@ export function sanitizeProps(raw) {
     }
   }
   return clean;
+}
+
+function getShanghaiParts(ts) {
+  const d = new Date(ts + 8 * 3600 * 1000);
+  const y = d.getUTCFullYear();
+  const m = String(d.getUTCMonth() + 1).padStart(2, "0");
+  const day = String(d.getUTCDate()).padStart(2, "0");
+  const h = String(d.getUTCHours()).padStart(2, "0");
+  return { dayKey: `${y}-${m}-${day}`, dayLabel: `${m}/${day}`, hourKey: `${y}-${m}-${day} ${h}`, hourLabel: `${h}:00` };
 }
 
 export function openTelemetryDb(dbPath) {
@@ -220,6 +328,29 @@ export function openTelemetryDb(dbPath) {
         .all(safeLimit);
     },
 
+    listRecentEvents({ eventName = "all", limit = 50 } = {}) {
+      const safeLimit = Math.max(1, Math.min(Number(limit) || 50, 200));
+      let rows;
+      if (eventName && eventName !== "all" && ALLOWED_EVENTS.has(eventName)) {
+        rows = db
+          .prepare(`SELECT * FROM events WHERE event_name = ? ORDER BY received_at DESC, id DESC LIMIT ?`)
+          .all(eventName, safeLimit);
+      } else {
+        rows = db
+          .prepare(`SELECT * FROM events ORDER BY received_at DESC, id DESC LIMIT ?`)
+          .all(safeLimit);
+      }
+      return rows.map((r) => {
+        let props = {};
+        try {
+          props = JSON.parse(r.props_json || "{}");
+        } catch {
+          props = {};
+        }
+        return { ...r, props };
+      });
+    },
+
     markFeedbackApproved(id, { issueNumber, issueUrl, reviewerNote = "" }) {
       const now = Date.now();
       db.prepare(`
@@ -246,81 +377,120 @@ export function openTelemetryDb(dbPath) {
       return getFeedbackByIdStmt.get(id);
     },
 
-    getDashboardStats(days = 30) {
+    getDashboardStats(days = 7) {
+      const safeDays = [1, 7, 30].includes(Number(days)) ? Number(days) : Math.max(1, Math.min(Number(days) || 7, 365));
       const now = Date.now();
-      const dayMs = 24 * 60 * 60 * 1000;
+      const hourMs = 3600 * 1000;
+      const dayMs = 24 * hourMs;
       const since24h = now - dayMs;
       const since7d = now - 7 * dayMs;
-      const sinceWindow = now - Math.max(1, Math.min(Number(days) || 30, 365)) * dayMs;
+      const since30d = now - 30 * dayMs;
+      const sinceWindow = now - safeDays * dayMs;
 
-      const dau = db
-        .prepare(`SELECT COUNT(DISTINCT client_id) AS c FROM events WHERE received_at >= ?`)
-        .get(since24h).c;
-      const wau = db
-        .prepare(`SELECT COUNT(DISTINCT client_id) AS c FROM events WHERE received_at >= ?`)
-        .get(since7d).c;
-      const mau = db
-        .prepare(`SELECT COUNT(DISTINCT client_id) AS c FROM events WHERE received_at >= ?`)
-        .get(sinceWindow).c;
-      const totalEvents = db
-        .prepare(`SELECT COUNT(*) AS c FROM events WHERE received_at >= ?`)
-        .get(sinceWindow).c;
+      const dau = db.prepare(`SELECT COUNT(DISTINCT client_id) AS c FROM events WHERE received_at >= ?`).get(since24h).c;
+      const wau = db.prepare(`SELECT COUNT(DISTINCT client_id) AS c FROM events WHERE received_at >= ?`).get(since7d).c;
+      const mau = db.prepare(`SELECT COUNT(DISTINCT client_id) AS c FROM events WHERE received_at >= ?`).get(since30d).c;
+      const windowClients = db.prepare(`SELECT COUNT(DISTINCT client_id) AS c FROM events WHERE received_at >= ?`).get(sinceWindow).c;
+      const totalEvents = db.prepare(`SELECT COUNT(*) AS c FROM events WHERE received_at >= ?`).get(sinceWindow).c;
 
-      const pendingFeedback = db
-        .prepare(`SELECT COUNT(*) AS c FROM feedback WHERE status = 'pending'`)
-        .get().c;
-      const totalFeedback = db.prepare(`SELECT COUNT(*) AS c FROM feedback`).get().c;
+      const fbRows = db.prepare(`SELECT status, COUNT(*) AS c FROM feedback GROUP BY status`).all();
+      const feedbackCounts = { pending: 0, approved: 0, ignored: 0, all: 0 };
+      for (const r of fbRows) {
+        if (r.status in feedbackCounts) feedbackCounts[r.status] = r.c;
+        feedbackCounts.all += r.c;
+      }
 
       const versions = db
         .prepare(`
-          SELECT plugin_version AS label, COUNT(DISTINCT client_id) AS count
+          SELECT plugin_version AS key, COUNT(DISTINCT client_id) AS count
           FROM events
           WHERE received_at >= ? AND plugin_version != ''
           GROUP BY plugin_version
           ORDER BY count DESC
           LIMIT 12
         `)
-        .all(sinceWindow);
+        .all(sinceWindow)
+        .map((r) => ({ key: r.key, label: `v${r.key}`, count: r.count }));
 
       const platforms = db
         .prepare(`
-          SELECT os_platform AS label, COUNT(DISTINCT client_id) AS count
+          SELECT os_platform AS key, COUNT(DISTINCT client_id) AS count
           FROM events
           WHERE received_at >= ? AND os_platform != ''
           GROUP BY os_platform
           ORDER BY count DESC
           LIMIT 8
         `)
-        .all(sinceWindow);
+        .all(sinceWindow)
+        .map((r) => ({ key: r.key, label: OS_LABELS[r.key] || r.key, count: r.count }));
 
       const displayModes = db
         .prepare(`
-          SELECT display_mode AS label, COUNT(DISTINCT client_id) AS count
+          SELECT display_mode AS key, COUNT(DISTINCT client_id) AS count
           FROM events
           WHERE received_at >= ? AND display_mode != ''
           GROUP BY display_mode
           ORDER BY count DESC
           LIMIT 6
         `)
-        .all(sinceWindow);
+        .all(sinceWindow)
+        .map((r) => ({ key: r.key, label: DISPLAY_MODE_LABELS[r.key] || r.key, count: r.count }));
 
       const providers = db
         .prepare(`
-          SELECT provider_type AS label, COUNT(DISTINCT client_id) AS count
+          SELECT provider_type AS key, COUNT(DISTINCT client_id) AS count
           FROM events
           WHERE received_at >= ? AND provider_type != ''
           GROUP BY provider_type
           ORDER BY count DESC
           LIMIT 10
         `)
-        .all(sinceWindow);
+        .all(sinceWindow)
+        .map((r) => ({ key: r.key, label: PROVIDER_LABELS[r.key] || r.key, count: r.count }));
 
-      const recentEvents = db
+      // Per-event counts (window + all-time) for the Telemetry Dictionary
+      const eventWindowCounts = {};
+      const eventAllCounts = {};
+      for (const def of EVENT_CATALOG) {
+        eventWindowCounts[def.name] = 0;
+        eventAllCounts[def.name] = 0;
+      }
+      for (const r of db.prepare(`SELECT event_name, COUNT(*) AS c FROM events WHERE received_at >= ? GROUP BY event_name`).all(sinceWindow)) {
+        eventWindowCounts[r.event_name] = r.c;
+      }
+      for (const r of db.prepare(`SELECT event_name, COUNT(*) AS c FROM events GROUP BY event_name`).all()) {
+        eventAllCounts[r.event_name] = r.c;
+      }
+
+      // Build trend buckets (hourly for 24h, daily for 7d/30d)
+      const isHourly = safeDays === 1;
+      const bucketMap = new Map();
+      const bucketOrder = [];
+      if (isHourly) {
+        for (let i = 23; i >= 0; i--) {
+          const p = getShanghaiParts(now - i * hourMs);
+          if (!bucketMap.has(p.hourKey)) {
+            const b = { key: p.hourKey, label: p.hourLabel, clients: new Set(), events: 0, sentences: 0 };
+            bucketMap.set(p.hourKey, b);
+            bucketOrder.push(b);
+          }
+        }
+      } else {
+        for (let i = safeDays - 1; i >= 0; i--) {
+          const p = getShanghaiParts(now - i * dayMs);
+          if (!bucketMap.has(p.dayKey)) {
+            const b = { key: p.dayKey, label: p.dayLabel, clients: new Set(), events: 0, sentences: 0 };
+            bucketMap.set(p.dayKey, b);
+            bucketOrder.push(b);
+          }
+        }
+      }
+
+      const windowRows = db
         .prepare(`
-          SELECT event_name, props_json
+          SELECT received_at, client_id, event_name, props_json
           FROM events
           WHERE received_at >= ?
-            AND event_name IN ('session_end', 'feature_used', 'error_occurred')
         `)
         .all(sinceWindow);
 
@@ -329,19 +499,30 @@ export function openTelemetryDb(dbPath) {
       let totalDurationSec = 0;
       let totalCacheHits = 0;
       let totalCacheMisses = 0;
-      const featureCounts = new Map();
+      let totalErrors = 0;
+      const featureCounts = new Map(FEATURE_META.map((f) => [f.id, 0]));
       const errorCounts = new Map();
 
-      for (const row of recentEvents) {
+      for (const row of windowRows) {
         let props = {};
         try {
           props = JSON.parse(row.props_json || "{}");
         } catch {
           props = {};
         }
+
+        const parts = getShanghaiParts(row.received_at);
+        const bucket = bucketMap.get(isHourly ? parts.hourKey : parts.dayKey);
+        if (bucket) {
+          bucket.events += 1;
+          bucket.clients.add(row.client_id);
+        }
+
         if (row.event_name === "session_end") {
           totalSessions += 1;
-          totalSentences += Number(props.sentences_read) || 0;
+          const sRead = Number(props.sentences_read) || 0;
+          totalSentences += sRead;
+          if (bucket) bucket.sentences += sRead;
           totalDurationSec += Number(props.duration_sec) || 0;
           totalCacheHits += Number(props.cache_hits) || 0;
           totalCacheMisses += Number(props.cache_misses) || 0;
@@ -349,15 +530,33 @@ export function openTelemetryDb(dbPath) {
           const f = String(props.feature || "unknown");
           featureCounts.set(f, (featureCounts.get(f) || 0) + 1);
         } else if (row.event_name === "error_occurred") {
-          const key = `${props.scene || "unknown"} / ${props.error_type || "unknown"}`;
+          totalErrors += 1;
+          const sceneLabel = SCENE_LABELS[props.scene] || props.scene || "未知场景";
+          const errLabel = ERROR_TYPE_LABELS[props.error_type] || props.error_type || "未知异常";
+          const key = `${sceneLabel} · ${errLabel}`;
           errorCounts.set(key, (errorCounts.get(key) || 0) + 1);
         }
       }
 
+      const trend = bucketOrder.map((b) => ({
+        key: b.key,
+        label: b.label,
+        active_clients: b.clients.size,
+        events: b.events,
+        sentences: b.sentences,
+      }));
+
       const features = Array.from(featureCounts.entries())
-        .map(([label, count]) => ({ label, count }))
-        .sort((a, b) => b.count - a.count)
-        .slice(0, 12);
+        .map(([id, count]) => {
+          const meta = FEATURE_META.find((m) => m.id === id);
+          return {
+            key: id,
+            label: meta ? meta.label : id,
+            desc: meta ? meta.desc : "",
+            count,
+          };
+        })
+        .sort((a, b) => b.count - a.count);
 
       const errors = Array.from(errorCounts.entries())
         .map(([label, count]) => ({ label, count }))
@@ -368,17 +567,24 @@ export function openTelemetryDb(dbPath) {
       const cacheHitRate = cacheTotal > 0 ? Math.round((totalCacheHits / cacheTotal) * 100) : null;
 
       return {
-        window_days: Number(days) || 30,
+        window_days: safeDays,
+        window_clients: windowClients,
         dau,
         wau,
         mau,
         total_events: totalEvents,
         total_sessions: totalSessions,
         total_sentences_read: totalSentences,
+        avg_sentences_per_session: totalSessions > 0 ? Math.round((totalSentences / totalSessions) * 10) / 10 : 0,
         avg_session_sec: totalSessions > 0 ? Math.round(totalDurationSec / totalSessions) : 0,
         cache_hit_rate: cacheHitRate,
-        pending_feedback: pendingFeedback,
-        total_feedback: totalFeedback,
+        total_errors: totalErrors,
+        pending_feedback: feedbackCounts.pending,
+        total_feedback: feedbackCounts.all,
+        feedback_counts: feedbackCounts,
+        event_window_counts: eventWindowCounts,
+        event_all_counts: eventAllCounts,
+        trend,
         versions,
         platforms,
         display_modes: displayModes,

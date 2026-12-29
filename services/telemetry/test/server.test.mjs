@@ -103,7 +103,7 @@ test("POST /v1/events enforces strict privacy whitelist and aggregates stats", a
     const unauth = await fetch(`${baseUrl}/api/admin/stats`);
     assert.equal(unauth.status, 401);
 
-    const authRes = await fetch(`${baseUrl}/api/admin/stats`, {
+    const authRes = await fetch(`${baseUrl}/api/admin/stats?days=7`, {
       headers: { Authorization: "Bearer super-secret-admin" },
     });
     assert.equal(authRes.status, 200);
@@ -111,8 +111,32 @@ test("POST /v1/events enforces strict privacy whitelist and aggregates stats", a
     assert.equal(stats.dau, 1);
     assert.equal(stats.total_sentences_read, 25);
     assert.equal(stats.cache_hit_rate, 40);
-    assert.equal(stats.features[0].label, "ask");
-    assert.equal(stats.errors[0].label, "translate / rate_limit");
+    assert.equal(stats.features[0].key, "ask");
+    assert.equal(stats.features[0].label, "侧栏问答");
+    assert.equal(stats.features.length, 6);
+    assert.equal(stats.errors[0].label, "逐句翻译 · 触发限流");
+    assert.equal(stats.trend.length, 7);
+
+    // Recent events JSON endpoint + all 3 admin HTML tabs render cleanly
+    const evRes = await fetch(`${baseUrl}/api/admin/events`, {
+      headers: { Authorization: "Bearer super-secret-admin" },
+    });
+    assert.equal(evRes.status, 200);
+    const evData = await evRes.json();
+    assert.equal(evData.items.length, 4);
+
+    for (const q of ["tab=overview&days=7", "tab=feedback&status=all", "tab=events&days=1"]) {
+      const htmlRes = await fetch(`${baseUrl}/admin?${q}`, {
+        headers: { Cookie: "lector_admin=super-secret-admin" },
+      });
+      assert.equal(htmlRes.status, 200);
+      const html = await htmlRes.text();
+      assert.ok(html.includes("Lector 数据看板"));
+      if (q.includes("tab=events")) {
+        assert.ok(html.includes("全部 6 项埋点清单"));
+        assert.ok(html.includes("session_start"));
+      }
+    }
   } finally {
     await app.close();
   }
