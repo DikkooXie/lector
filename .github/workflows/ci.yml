@@ -1,0 +1,49 @@
+name: Lector CI
+
+on:
+  push:
+    branches: [main, 'feat/**', 'fix/**', 'chore/**']
+  pull_request:
+    branches: [main]
+
+jobs:
+  verify:
+    name: Syntax, CSS Guard & Manifest Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check plugin JS syntax
+        run: npm run check
+
+      - name: Verify Tailwind CSS build & Zotero unlayered guard
+        run: |
+          npm run build:css
+          git diff --exit-code zotero-plugin/lector-ui.css
+          if grep -q '@layer ' zotero-plugin/lector-ui.css; then
+            echo "ERROR: zotero-plugin/lector-ui.css contains @layer wrappers that will be overridden by Zotero reader.css"
+            exit 1
+          fi
+
+      - name: Validate manifest and update feeds JSON
+        run: |
+          node -e '
+            const fs = require("fs");
+            for (const f of ["zotero-plugin/manifest.json", "update.json", "update-beta.json"]) {
+              if (fs.existsSync(f)) {
+                JSON.parse(fs.readFileSync(f, "utf8"));
+                console.log("OK:", f);
+              }
+            }
+          '

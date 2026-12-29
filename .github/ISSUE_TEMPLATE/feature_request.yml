@@ -1,0 +1,42 @@
+name: 功能需求 / 体验优化
+description: 提出新能力、交互优化或工作流改进
+title: "feat(<模块>): "
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: 涉及模块
+      options:
+        - "阅读浮层 / 分句 / 缩放 (area: reader)"
+        - "右侧分屏：询问 / 注释 / 术语 / 设置 (area: sidebar)"
+        - "供应商 / 模型 / CLI 接入 (area: model)"
+        - "打包 / 更新通道 / 安装 (area: release)"
+        - "工程治理 / 文档 (chore)"
+    validations:
+      required: true
+
+  - type: textarea
+    id: background
+    attributes:
+      label: 背景与痛点
+      description: 说明为什么需要这项改动，解决什么阅读或使用场景中的痛点。
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: 方案与交互边界
+      description: 预期实现方式、需要遵守的设计约束，以及本期明确不做的范围。
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 验收标准
+      value: |
+        - [ ] 核心场景在本机 Zotero 实测通过
+        - [ ] 界面与文案符合 DESIGN.md 与 UI-GUIDELINES.md
+        - [ ] `npm run build:css` 与 `npm run check` 全部通过
