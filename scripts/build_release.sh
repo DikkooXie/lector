@@ -9,7 +9,10 @@ RELEASE_BASE_URL="${UPDATE_RELEASE_BASE_URL:-https://github.com/DikkooXie/lector
 
 echo "==> Building Lector pure Zotero plugin release ${TAG}..."
 
-echo "==> 1/3 Checking Zotero plugin syntax..."
+echo "==> 1/3 Compiling Tailwind CSS & checking Zotero plugin syntax..."
+if [[ -f "${ROOT_DIR}/package.json" && -x "${ROOT_DIR}/node_modules/.bin/tailwindcss" ]]; then
+  (cd "${ROOT_DIR}" && npm run -s build:css)
+fi
 node --check "${ROOT_DIR}/zotero-plugin/bootstrap.js"
 
 echo "==> 2/3 Packaging cross-platform Zotero plugin (.xpi)..."

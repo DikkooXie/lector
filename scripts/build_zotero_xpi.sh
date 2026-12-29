@@ -10,10 +10,15 @@ AUTO_INSTALL="${1:-install}"
 mkdir -p "${ROOT_DIR}/dist"
 rm -f "${OUT_XPI}"
 
+if [[ -f "${ROOT_DIR}/package.json" && -x "${ROOT_DIR}/node_modules/.bin/tailwindcss" ]]; then
+    echo "==> Compiling Tailwind CSS -> zotero-plugin/lector-ui.css..."
+    (cd "${ROOT_DIR}" && npm run -s build:css)
+fi
+
 echo "==> Packaging Zotero plugin -> ${OUT_XPI}..."
 (
     cd "${SRC_DIR}"
-    zip -r -q "${OUT_XPI}" manifest.json bootstrap.js
+    zip -r -q "${OUT_XPI}" manifest.json bootstrap.js lector-ui.css
 )
 ls -lh "${OUT_XPI}"
 

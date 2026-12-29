@@ -1,9 +1,12 @@
 /* global Zotero, Services, Components */
 
 const PLUGIN_ID = "lector@dikkoo.local";
-const PLUGIN_VERSION = "0.4.0";
+const PLUGIN_VERSION = "0.5.0";
 const UPDATE_MANIFEST_URL = "https://raw.githubusercontent.com/DikkooXie/lector/main/update.json";
 const RELEASES_PAGE_URL = "https://github.com/DikkooXie/lector/releases/latest";
+const REPO_URL = "https://github.com/DikkooXie/lector";
+let PLUGIN_ROOT_URI = "";
+let LECTOR_TW_CSS = "";
 const DISPLAY_MODE_PREF_KEY = "extensions.lector.displayMode";
 const ASK_WIDTH_PREF_KEY = "extensions.lector.askSidebarWidth";
 const ASK_MODEL_PREF_KEY = "extensions.lector.askModel";
@@ -13,8 +16,9 @@ const ANNOTATION_STYLE_PREF_KEY = "extensions.lector.annotationStyleConfig";
 const BACKEND_CONFIG_PREF_KEY = "extensions.lector.backendConfig";
 const LAST_UPDATE_CHECK_PREF_KEY = "extensions.lector.lastUpdateCheckAt";
 
+const ALL_EFFORTS = ["off", "low", "medium", "high", "xhigh"];
 const THINKING_EFFORT_META = {
-  off: { id: "off", label: "关闭", desc: "直接作答，不额外思考", level: 0 },
+  off: { id: "off", label: "关", desc: "直接作答，不额外思考", level: 0 },
   low: { id: "low", label: "低", desc: "响应最快", level: 1 },
   medium: { id: "medium", label: "中", desc: "速度与深度均衡", level: 2 },
   high: { id: "high", label: "高", desc: "深度推理分析", level: 3 },
@@ -22,46 +26,95 @@ const THINKING_EFFORT_META = {
 };
 
 const TRANSLATION_STRATEGIES = [
-  { id: "auto", label: "自动", desc: "本机 CLI 默认整页多量少次，官方 API 默认提前 3 句预加载" },
-  { id: "page_batch", label: "整页批量", desc: "1 次请求批量翻译至多 12 句（多量少次，请求次数最少，推荐 CLI 套餐）" },
-  { id: "prefetch", label: "轻量预加载", desc: "立即翻译当前句，后台预加载后续 3 句（首句响应最快，适合 API）" },
-  { id: "single", label: "按需单句", desc: "零后台请求，点哪句翻哪句（最省额度）" }
+  { id: "auto", label: "自动", desc: "CLI 走整页批量省次数，API 走轻量预加载" },
+  { id: "page_batch", label: "整页批量", desc: "1 次请求翻译整页（至多 12 句），最省额度" },
+  { id: "prefetch", label: "轻量预加载", desc: "读当前句时后台预翻后 3 句，翻句几乎零等待" },
+  { id: "single", label: "按需单句", desc: "翻到哪句才翻译哪句，零后台请求" }
 ];
 
+const LECTOR_SVG = {
+  chat: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a8 8 0 0 1-8 8H5l-2 2V12a8 8 0 1 1 18 0z"/></svg>`,
+  note: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
+  book: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>`,
+  plug: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22v-5"/><path d="M9 8V2"/><path d="M15 8V2"/><path d="M18 8v5a4 4 0 0 1-4 4h-4a4 4 0 0 1-4-4V8Z"/></svg>`,
+  sliders: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="7" x2="20" y2="7"/><circle cx="9" cy="7" r="2" fill="currentColor"/><line x1="4" y1="17" x2="20" y2="17"/><circle cx="15" cy="17" r="2" fill="currentColor"/></svg>`,
+  info: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 16v-4"/><circle cx="12" cy="8.2" r="0.8" fill="currentColor" stroke="none"/></svg>`,
+  alert: `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v4.5"/><circle cx="12" cy="16" r="0.8" fill="currentColor" stroke="none"/></svg>`,
+  refresh: `<svg width="13.5" height="13.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/></svg>`,
+  edit: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>`,
+  copy: `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>`,
+  ext: `<svg width="11.5" height="11.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 17L17 7"/><path d="M8 7h9v9"/></svg>`,
+  grip: `<svg width="12" height="12" viewBox="0 0 16 16" fill="currentColor"><circle cx="5.5" cy="4" r="1.1"/><circle cx="10.5" cy="4" r="1.1"/><circle cx="5.5" cy="8" r="1.1"/><circle cx="10.5" cy="8" r="1.1"/><circle cx="5.5" cy="12" r="1.1"/><circle cx="10.5" cy="12" r="1.1"/></svg>`,
+  chevron: `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>`,
+  chevronRight: `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 4.5L10 8l-3.5 3.5"/></svg>`,
+  check: `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5L6.5 11.5 12.5 4.8"/></svg>`,
+  plus: `<svg width="13.5" height="13.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M8 3.5v9M3.5 8h9"/></svg>`,
+  close: `<svg width="12.5" height="12.5" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg>`,
+  send: `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3"/><path d="M3.5 7.5L8 3l4.5 4.5"/></svg>`,
+  agy: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M5.1 19.6c-1.1.7-2.2-.2-1.5-1.4L10.3 5.3c.7-1.4 2.7-1.4 3.4 0l6.7 12.9c.7 1.2-.4 2.1-1.5 1.4-2.4-1.6-4.4-4-6.9-4s-4.5 2.4-6.9 4z" fill="#4285F4"/><path d="M12 4.3c.7 0 1.3.4 1.7 1l6.7 12.9c.7 1.2-.4 2.1-1.5 1.4-2.4-1.6-4.4-4-6.9-4V4.3z" fill="#7AB0FF" fill-opacity="0.45"/></svg>`,
+  codex: `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M22.28 9.82a5.98 5.98 0 0 0-.52-4.91 6.05 6.05 0 0 0-6.51-2.9A6.07 6.07 0 0 0 4.98 4.18a5.98 5.98 0 0 0-4 2.9 6.05 6.05 0 0 0 .74 7.1 5.98 5.98 0 0 0 .51 4.91 6.05 6.05 0 0 0 6.51 2.9 5.98 5.98 0 0 0 4.5 2.01 6.06 6.06 0 0 0 5.77-4.21 5.99 5.99 0 0 0 4-2.9 6.06 6.06 0 0 0-.73-7.07zm-9.02 12.61a4.48 4.48 0 0 1-2.88-1.04l.14-.08 4.78-2.76a.8.8 0 0 0 .39-.68v-6.74l2.02 1.17a.07.07 0 0 1 .04.05v5.58a4.5 4.5 0 0 1-4.49 4.5zm-9.66-4.13a4.47 4.47 0 0 1-.54-3.01l.14.09 4.78 2.76a.77.77 0 0 0 .78 0l5.84-3.37v2.33a.08.08 0 0 1-.03.06l-4.84 2.79a4.5 4.5 0 0 1-6.13-1.65zM2.34 7.9a4.49 4.49 0 0 1 2.37-1.97V11.6a.77.77 0 0 0 .39.68l5.81 3.35-2.02 1.17a.08.08 0 0 1-.07 0l-4.83-2.79A4.5 4.5 0 0 1 2.34 7.9zm16.6 3.86-5.84-3.37 2.02-1.16a.08.08 0 0 1 .07 0l4.83 2.79a4.49 4.49 0 0 1-.68 8.1v-5.68a.79.79 0 0 0-.4-.68zm2.01-3.02-.14-.09-4.77-2.78a.78.78 0 0 0-.79 0L9.41 9.23V6.9a.07.07 0 0 1 .03-.06l4.83-2.79a4.5 4.5 0 0 1 6.68 4.66zM8.31 12.86l-2.02-1.16a.08.08 0 0 1-.04-.06V6.07a4.5 4.5 0 0 1 7.38-3.45l-.14.08-4.78 2.76a.8.8 0 0 0-.39.68zm1.1-2.37 2.6-1.5 2.6 1.5v3l-2.6 1.5-2.6-1.5z"/></svg>`,
+  deepseek: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none"><path d="M21.4 9.5c-.7-1.6-2.4-1.8-3.4-.6-.5.6-.8 1.4-1.3 1.9-.6.5-1.5.2-2.2-.6-1.1-1.3-2.7-2.8-5.1-2.8-2.9 0-5.4 2.1-6.2 4.8-.6 2.1-.1 4.5 1.7 5.8 1.9 1.4 4.8 1.6 7.4.8 2.5-.8 4.5-2.7 5.8-4.8.7-1.1 1.6-1.5 2.6-1.7.8-.2 1.1-1.6.7-2.8z" fill="#4D6BFE"/><path d="M9.6 11.4c-.9-.4-2.1-.1-2.6.8-.4.8-.1 1.9.7 2.4 1 .6 2.4.3 3.2-.4.3-.3.3-.8 0-1.1-.4-.5-.8-1.4-1.3-1.7z" fill="#A5B4FC"/><circle cx="7.4" cy="11.2" r="0.85" fill="#FFFFFF"/></svg>`,
+  api: `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 12h6M12 9v6"/></svg>`
+};
+
+function getProviderLogoHtml(iconKey, size = 14) {
+  const raw = LECTOR_SVG[iconKey] || LECTOR_SVG.api;
+  return `<span class="inline-flex items-center justify-center shrink-0" style="width:${size}px;height:${size}px;">${raw.replace(/width="16" height="16"/g, `width="${size}" height="${size}"`)}</span>`;
+}
+
+function maskApiKey(k) {
+  const s = String(k || "").trim();
+  if (!s) return "";
+  if (s.length <= 10) return "••••••••";
+  return `${s.slice(0, 5)}••••${s.slice(-4)}`;
+}
+
+// Single Source of Truth Tailwind Component Class Tokens
+const LECTOR_CLS = {
+  input: "h-[30px] px-2.5 rounded-[8px] border border-lector-border bg-lector-control text-lector-text text-[12.5px] placeholder:text-lector-muted outline-none focus:border-lector-focus transition-colors",
+  btnGhost: "inline-flex items-center justify-center gap-1 h-[28px] px-2 rounded-[6px] border-0 bg-transparent text-lector-secondary text-[12px] font-medium cursor-pointer hover:bg-lector-hover hover:text-lector-text disabled:opacity-35 disabled:cursor-default transition-colors whitespace-nowrap",
+  btnIcon: "inline-flex items-center justify-center w-[26px] h-[26px] p-0 rounded-[6px] border-0 bg-transparent text-lector-secondary cursor-pointer hover:bg-lector-hover hover:text-lector-text disabled:opacity-35 disabled:cursor-default transition-colors shrink-0",
+  btnSoft: "inline-flex items-center justify-center gap-1 h-[28px] px-2.5 rounded-[6px] border border-lector-border bg-lector-control text-lector-text text-[12px] font-medium cursor-pointer hover:bg-lector-hover disabled:opacity-35 transition-colors whitespace-nowrap",
+  pillAction: "inline-flex items-center gap-1 h-[26px] px-2.5 rounded-[7px] border-0 bg-lector-hover hover:bg-lector-active text-[12px] font-medium cursor-pointer transition-colors whitespace-nowrap",
+  select: "inline-flex items-center justify-between gap-2 h-[30px] px-2.5 rounded-[8px] border border-lector-border bg-lector-control text-lector-text text-[12.5px] cursor-pointer hover:bg-lector-hover transition-colors min-w-0",
+  selectGhost: "inline-flex items-center gap-1.5 h-[26px] px-2 rounded-[7px] border-0 bg-transparent text-lector-secondary text-[12px] cursor-pointer hover:bg-lector-hover hover:text-lector-text transition-colors min-w-0",
+  segBtn: (active) => `h-[24px] px-2.5 rounded-[6px] border-0 text-[12px] cursor-pointer transition-colors whitespace-nowrap ${active ? "bg-lector-popover text-lector-text font-medium shadow-sm" : "bg-transparent text-lector-secondary hover:text-lector-text"}`
+};
+
 const AGY_MODEL_FAMILIES = [
-  { id: "gemini-4-hydrogen", name: "Gemini Hydrogen", tag: "快速", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "low" },
-  { id: "gemini-4-carbon", name: "Gemini Carbon", tag: "均衡", efforts: ["low", "medium", "high"], defaultEffort: "low" },
-  { id: "gemini-4-neon", name: "Gemini Neon", tag: "旗舰", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "medium" },
-  { id: "gemini-helium", name: "Gemini Helium", tag: "轻量", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "low" },
-  { id: "claude-sonnet-5-5", name: "Claude Sonnet 5.5", tag: "细腻", efforts: ["low", "medium", "high"], defaultEffort: "low" },
-  { id: "claude-opus-5-5", name: "Claude Opus 5.5", tag: "深度", efforts: ["low", "medium", "high"], defaultEffort: "low" }
+  { id: "gemini-4-hydrogen", name: "gemini-4-hydrogen", tag: "快速", efforts: ALL_EFFORTS.slice(), defaultEffort: "low" },
+  { id: "gemini-4-carbon", name: "gemini-4-carbon", tag: "均衡", efforts: ALL_EFFORTS.slice(), defaultEffort: "low" },
+  { id: "gemini-4-neon", name: "gemini-4-neon", tag: "旗舰", efforts: ALL_EFFORTS.slice(), defaultEffort: "medium" },
+  { id: "gemini-helium", name: "gemini-helium", tag: "轻量", efforts: ALL_EFFORTS.slice(), defaultEffort: "low" },
+  { id: "claude-sonnet-5-5", name: "claude-sonnet-5-5", tag: "细腻", efforts: ALL_EFFORTS.slice(), defaultEffort: "low" },
+  { id: "claude-opus-5-5", name: "claude-opus-5-5", tag: "深度", efforts: ALL_EFFORTS.slice(), defaultEffort: "low" }
 ];
 
 const CODEX_DEFAULT_MODELS = [
-  { id: "gpt-5.4", name: "GPT-5.4", tag: "旗舰", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "medium" },
-  { id: "gpt-5.3-codex", name: "GPT-5.3 Codex", tag: "均衡", efforts: ["low", "medium", "high", "xhigh"], defaultEffort: "medium" },
-  { id: "gpt-5.2-codex", name: "GPT-5.2 Codex", tag: "稳定", efforts: ["low", "medium", "high"], defaultEffort: "medium" },
-  { id: "o4-mini", name: "o4-mini", tag: "快速", efforts: ["low", "medium", "high"], defaultEffort: "low" }
+  { id: "gpt-5.4", name: "gpt-5.4", tag: "旗舰", efforts: ALL_EFFORTS.slice(), defaultEffort: "medium" },
+  { id: "gpt-5.3-codex", name: "gpt-5.3-codex", tag: "均衡", efforts: ALL_EFFORTS.slice(), defaultEffort: "medium" },
+  { id: "gpt-5.2-codex", name: "gpt-5.2-codex", tag: "稳定", efforts: ALL_EFFORTS.slice(), defaultEffort: "medium" },
+  { id: "o4-mini", name: "o4-mini", tag: "快速", efforts: ALL_EFFORTS.slice(), defaultEffort: "low" }
 ];
 
 const BUILTIN_CLI_SOURCES = {
   agy: {
     id: "agy",
     name: "Antigravity CLI",
-    shortName: "Antigravity",
+    shortName: "AGY",
+    icon: "agy",
     binaryName: "agy",
     defaultEnabled: true,
-    defaultModels: AGY_MODEL_FAMILIES.map((m) => m.id),
-    policyNotice: "调用本机未修改官方 agy -p（不提取 Token）。Google 官方条款允许无头 CLI 搭配第三方界面，建议高频翻译使用「整页批量」或「按需单句」策略。"
+    defaultModels: AGY_MODEL_FAMILIES.map((m) => m.id)
   },
   codex: {
     id: "codex",
     name: "Codex CLI",
     shortName: "Codex",
+    icon: "codex",
     binaryName: "codex",
     defaultEnabled: false,
-    defaultModels: CODEX_DEFAULT_MODELS.map((m) => m.id),
-    policyNotice: "调用本机未修改官方 codex exec（只读沙盒、不提取 Token）。仅限个人已登录账号低频自用，高频翻译建议使用「整页批量」或官方 API。"
+    defaultModels: CODEX_DEFAULT_MODELS.map((m) => m.id)
   }
 };
 
@@ -69,28 +122,19 @@ const BUILTIN_DIRECT_PROVIDERS = [
   {
     id: "deepseek",
     name: "DeepSeek",
+    shortName: "DeepSeek",
+    icon: "deepseek",
     baseUrl: "https://api.deepseek.com/v1",
+    keyUrl: "https://platform.deepseek.com/api_keys",
     defaultModels: ["deepseek-chat", "deepseek-reasoner"]
-  },
-  {
-    id: "openai",
-    name: "OpenAI",
-    baseUrl: "https://api.openai.com/v1",
-    defaultModels: ["gpt-4.1-mini", "gpt-4.1", "o4-mini"]
-  },
-  {
-    id: "openrouter",
-    name: "OpenRouter",
-    baseUrl: "https://openrouter.ai/api/v1",
-    defaultModels: ["google/gemini-2.5-flash", "anthropic/claude-sonnet-4", "deepseek/deepseek-chat-v3-0324"]
-  },
-  {
-    id: "siliconflow",
-    name: "硅基流动",
-    baseUrl: "https://api.siliconflow.cn/v1",
-    defaultModels: ["deepseek-ai/DeepSeek-V3", "deepseek-ai/DeepSeek-R1", "Qwen/Qwen2.5-72B-Instruct"]
   }
 ];
+
+const LEGACY_PRESET_MAP = {
+  openai: { name: "OpenAI", baseUrl: "https://api.openai.com/v1", keyUrl: "https://platform.openai.com/api-keys" },
+  openrouter: { name: "OpenRouter", baseUrl: "https://openrouter.ai/api/v1", keyUrl: "https://openrouter.ai/keys" },
+  siliconflow: { name: "硅基流动", baseUrl: "https://api.siliconflow.cn/v1", keyUrl: "https://cloud.siliconflow.cn/account/ak" }
+};
 
 const ZOTERO_ANNOTATION_COLORS = [
   { hex: "#ffd400", name: "黄" },
@@ -231,40 +275,73 @@ function getDefaultCLISource(cliId) {
     id: def.id,
     enabled: !!def.defaultEnabled,
     binaryPath: "",
-    enabledModels: def.defaultModels.slice()
+    enabledModels: def.defaultModels.slice(),
+    fetchedModels: [],
+    customModels: []
   };
+}
+
+function normalizeStringList(arr, fallback = []) {
+  const seen = new Set();
+  const out = [];
+  for (const item of Array.isArray(arr) ? arr : fallback) {
+    const clean = String(item || "").trim();
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      out.push(clean);
+    }
+  }
+  return out;
 }
 
 function normalizeCLISource(raw, cliId) {
   const def = getDefaultCLISource(cliId);
   if (!raw || typeof raw !== "object") return def;
-  const seen = new Set();
-  const models = [];
-  const srcList = Array.isArray(raw.enabledModels) ? raw.enabledModels : def.enabledModels;
-  for (const m of srcList) {
-    const c = String(m || "").trim();
-    if (c && !seen.has(c)) {
-      seen.add(c);
-      models.push(c);
-    }
-  }
   return {
     id: cliId,
     enabled: typeof raw.enabled === "boolean" ? raw.enabled : def.enabled,
     binaryPath: typeof raw.binaryPath === "string" ? raw.binaryPath.trim() : "",
-    enabledModels: models
+    enabledModels: normalizeStringList(raw.enabledModels, def.enabledModels),
+    fetchedModels: normalizeStringList(raw.fetchedModels, []),
+    customModels: normalizeStringList(raw.customModels, [])
   };
+}
+
+function normalizeApiKeyEntry(raw, index = 0) {
+  if (!raw || typeof raw !== "object") return null;
+  const value = String(raw.value || raw.key || "").trim();
+  if (!value) return null;
+  const id = String(raw.id || `k_${index}_${Date.now().toString(36)}`).trim();
+  const label = String(raw.label || `账号 ${index + 1}`).trim();
+  return {
+    id,
+    label,
+    value,
+    enabled: typeof raw.enabled === "boolean" ? raw.enabled : true
+  };
+}
+
+function normalizeEffortValue(val, allowFollow = false, fallback = "low") {
+  const s = String(val || "").trim().toLowerCase();
+  if (allowFollow && s === "follow_default") return "follow_default";
+  if (ALL_EFFORTS.includes(s)) return s;
+  return fallback;
 }
 
 function getDefaultBackendConfig() {
   return {
-    version: 3,
-    activeSourceId: "agy",
-    scenes: {
-      translation: "", // empty = auto-pick first ready source model
-      classify: "follow_translation"
+    version: 4,
+    defaults: {
+      defaultModel: "",
+      defaultEffort: "low",
+      translationModel: "follow_default",
+      translationEffort: "follow_default",
+      translationStrategy: "auto",
+      askModel: "follow_default",
+      askEffort: "medium",
+      classifyModel: "follow_default",
+      classifyEffort: "follow_default"
     },
-    translationStrategy: "auto", // "auto" | "page_batch" | "prefetch" | "single"
     cliSources: {
       agy: getDefaultCLISource("agy"),
       codex: getDefaultCLISource("codex")
@@ -272,46 +349,58 @@ function getDefaultBackendConfig() {
     providers: BUILTIN_DIRECT_PROVIDERS.map((p) => ({
       id: p.id,
       name: p.name,
+      shortName: p.shortName || p.name,
+      icon: p.icon || "api",
+      enabled: true,
       baseUrl: p.baseUrl,
-      apiKey: "",
+      keyUrl: p.keyUrl || "",
+      apiKeys: [],
       enabledModels: p.defaultModels.slice(),
       fetchedModels: [],
+      customModels: [],
       isBuiltin: true
     }))
   };
 }
 
 function normalizeProviderEntry(raw, fallback = null) {
-  const id = String(raw?.id || fallback?.id || `custom_${Date.now()}`).trim();
-  const name = String(raw?.name || fallback?.name || id).trim();
-  const baseUrl = String(raw?.baseUrl ?? fallback?.baseUrl ?? "").trim();
-  const apiKey = String(raw?.apiKey || "").trim();
-  const enabledSet = new Set();
-  const enabledModels = [];
-  for (const m of Array.isArray(raw?.enabledModels) ? raw.enabledModels : (fallback?.defaultModels || [])) {
-    const clean = String(m || "").trim();
-    if (clean && !enabledSet.has(clean)) {
-      enabledSet.add(clean);
-      enabledModels.push(clean);
-    }
+  const id = String(raw?.id || fallback?.id || `custom_${Date.now().toString(36)}`).trim();
+  const legacyMeta = LEGACY_PRESET_MAP[id] || null;
+  const name = String(raw?.name || fallback?.name || legacyMeta?.name || id).trim();
+  const shortName = String(raw?.shortName || fallback?.shortName || name.slice(0, 8)).trim();
+  const icon = String(raw?.icon || fallback?.icon || (id === "deepseek" ? "deepseek" : "api")).trim();
+  const baseUrl = String(raw?.baseUrl ?? fallback?.baseUrl ?? legacyMeta?.baseUrl ?? "").trim();
+  const keyUrl = String(raw?.keyUrl ?? fallback?.keyUrl ?? legacyMeta?.keyUrl ?? "").trim();
+  const enabled = typeof raw?.enabled === "boolean" ? raw.enabled : true;
+
+  let apiKeys = [];
+  if (Array.isArray(raw?.apiKeys)) {
+    raw.apiKeys.forEach((entry, idx) => {
+      const norm = normalizeApiKeyEntry(entry, idx);
+      if (norm) apiKeys.push(norm);
+    });
+  } else if (typeof raw?.apiKey === "string" && raw.apiKey.trim()) {
+    apiKeys.push({
+      id: `k_migrated_${id}`,
+      label: "默认账号",
+      value: raw.apiKey.trim(),
+      enabled: true
+    });
   }
-  const fetchedSet = new Set();
-  const fetchedModels = [];
-  for (const m of Array.isArray(raw?.fetchedModels) ? raw.fetchedModels : []) {
-    const clean = String(m || "").trim();
-    if (clean && !fetchedSet.has(clean)) {
-      fetchedSet.add(clean);
-      fetchedModels.push(clean);
-    }
-  }
+
   return {
     id,
     name,
+    shortName,
+    icon,
+    enabled,
     baseUrl,
-    apiKey,
-    enabledModels,
-    fetchedModels,
-    isBuiltin: !!(raw?.isBuiltin || fallback)
+    keyUrl,
+    apiKeys,
+    enabledModels: normalizeStringList(raw?.enabledModels, fallback?.defaultModels || []),
+    fetchedModels: normalizeStringList(raw?.fetchedModels, []),
+    customModels: normalizeStringList(raw?.customModels, []),
+    isBuiltin: !!fallback
   };
 }
 
@@ -323,46 +412,44 @@ function loadBackendConfig() {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === "object") {
         // Migrate legacy v1 flat config
-        if (!Array.isArray(parsed.providers) && parsed.version !== 3) {
+        if (!Array.isArray(parsed.providers) && parsed.version !== 3 && parsed.version !== 4) {
           const migrated = getDefaultBackendConfig();
-          const legacyModels = [];
-          const seen = new Set();
-          const addM = (s) => {
-            const c = String(s || "").trim();
-            if (c && !seen.has(c)) { seen.add(c); legacyModels.push(c); }
-          };
-          addM(parsed.translationModel);
-          for (const part of String(parsed.askModels || "").split(/[,，\n]/)) addM(part);
-          let targetId = parsed.preset && migrated.providers.some((p) => p.id === parsed.preset) ? parsed.preset : "deepseek";
-          if (parsed.preset === "custom" && (parsed.baseUrl || parsed.apiKey)) {
-            targetId = "custom_migrated";
-            migrated.providers.push({
-              id: targetId,
-              name: "自定义接口",
-              baseUrl: String(parsed.baseUrl || "").trim(),
-              apiKey: String(parsed.apiKey || "").trim(),
-              enabledModels: legacyModels.length ? legacyModels : ["gpt-4.1-mini"],
-              fetchedModels: [],
-              isBuiltin: false
-            });
-          } else {
-            const p = migrated.providers.find((x) => x.id === targetId);
-            if (p) {
-              if (parsed.baseUrl) p.baseUrl = String(parsed.baseUrl).trim();
-              if (parsed.apiKey) p.apiKey = String(parsed.apiKey).trim();
-              if (legacyModels.length) p.enabledModels = legacyModels;
+          const legacyModels = normalizeStringList([
+            parsed.translationModel,
+            ...String(parsed.askModels || "").split(/[,，\n]/)
+          ]);
+          const key = String(parsed.apiKey || "").trim();
+          const preset = String(parsed.preset || "deepseek").trim();
+          if (preset === "deepseek") {
+            const ds = migrated.providers.find((x) => x.id === "deepseek");
+            if (ds) {
+              if (parsed.baseUrl) ds.baseUrl = String(parsed.baseUrl).trim();
+              if (key) ds.apiKeys = [{ id: "k_v1", label: "默认账号", value: key, enabled: true }];
+              if (legacyModels.length) ds.enabledModels = legacyModels;
             }
-          }
-          if (parsed.apiKey) {
-            migrated.activeSourceId = targetId;
-            migrated.scenes.translation = `api::${targetId}::${String(parsed.translationModel || legacyModels[0] || "deepseek-chat").trim()}`;
+            if (key) migrated.defaults.defaultModel = `api::deepseek::${legacyModels[0] || "deepseek-chat"}`;
+          } else if (key || parsed.baseUrl) {
+            const cid = preset === "custom" ? "custom_migrated" : preset;
+            const lmeta = LEGACY_PRESET_MAP[cid];
+            migrated.providers.push(normalizeProviderEntry({
+              id: cid,
+              name: lmeta?.name || "自定义接口",
+              baseUrl: String(parsed.baseUrl || lmeta?.baseUrl || "").trim(),
+              keyUrl: lmeta?.keyUrl || "",
+              apiKeys: key ? [{ id: "k_v1", label: "默认账号", value: key, enabled: true }] : [],
+              enabledModels: legacyModels.length ? legacyModels : ["gpt-4.1-mini"]
+            }, null));
+            if (key) migrated.defaults.defaultModel = `api::${cid}::${legacyModels[0] || "gpt-4.1-mini"}`;
           }
           return migrated;
         }
 
-        // Normalize v2 or v3 providers list
+        // Normalize providers (keep built-in DeepSeek + any custom/configured providers; drop empty legacy placeholders)
         const byId = new Map();
-        for (const p of Array.isArray(parsed.providers) ? parsed.providers : []) {
+        const rawProviders = Array.isArray(parsed.providers)
+          ? parsed.providers
+          : (Array.isArray(parsed.direct?.providers) ? parsed.direct.providers : []);
+        for (const p of rawProviders) {
           if (p && p.id) byId.set(String(p.id), p);
         }
         const providers = [];
@@ -371,7 +458,11 @@ function loadBackendConfig() {
           byId.delete(b.id);
         }
         for (const extra of byId.values()) {
-          providers.push(normalizeProviderEntry(extra, null));
+          const norm = normalizeProviderEntry(extra, null);
+          const isEmptyLegacyPreset = Boolean(LEGACY_PRESET_MAP[norm.id]) && norm.apiKeys.length === 0 && parsed.version !== 4;
+          if (!isEmptyLegacyPreset) {
+            providers.push(norm);
+          }
         }
 
         const cliSources = {
@@ -379,30 +470,67 @@ function loadBackendConfig() {
           codex: normalizeCLISource(parsed.cliSources?.codex, "codex")
         };
 
-        let scenes = {
-          translation: typeof parsed.scenes?.translation === "string" ? parsed.scenes.translation.trim() : "",
-          classify: typeof parsed.scenes?.classify === "string" ? parsed.scenes.classify.trim() : "follow_translation"
-        };
-        // Migrate v2 translationTarget
-        if (!scenes.translation && parsed.translationTarget?.providerId && parsed.translationTarget?.modelId) {
-          const p = providers.find((x) => x.id === parsed.translationTarget.providerId);
-          if (p && p.apiKey) {
-            scenes.translation = `api::${p.id}::${parsed.translationTarget.modelId}`;
-          }
-        }
-        if (!scenes.classify) scenes.classify = "follow_translation";
-
-        const allValidSourceIds = new Set(["agy", "codex", ...providers.map((p) => p.id)]);
-        const rawActive = parsed.activeSourceId || parsed.activeProviderId || "agy";
-        const activeSourceId = allValidSourceIds.has(rawActive) ? rawActive : "agy";
         const validStrat = new Set(["auto", "page_batch", "prefetch", "single"]);
-        const translationStrategy = validStrat.has(parsed.translationStrategy) ? parsed.translationStrategy : "auto";
+        const dIn = parsed.defaults && typeof parsed.defaults === "object" ? parsed.defaults : null;
+
+        let defaults;
+        if (dIn) {
+          defaults = {
+            defaultModel: String(dIn.defaultModel || "").trim(),
+            defaultEffort: normalizeEffortValue(dIn.defaultEffort, false, "low"),
+            translationModel: String(dIn.translationModel || "follow_default").trim() || "follow_default",
+            translationEffort: normalizeEffortValue(dIn.translationEffort, true, "follow_default"),
+            translationStrategy: validStrat.has(dIn.translationStrategy) ? dIn.translationStrategy : "auto",
+            askModel: String(dIn.askModel || "follow_default").trim() || "follow_default",
+            askEffort: normalizeEffortValue(dIn.askEffort, true, "medium"),
+            classifyModel: String(dIn.classifyModel || "follow_default").trim() || "follow_default",
+            classifyEffort: normalizeEffortValue(dIn.classifyEffort, true, "follow_default")
+          };
+        } else {
+          // Lossless migration from v2 / v3 scenes + legacy ASK_MODEL_PREF_KEY
+          const rawLegacyTrans = parsed.scenes?.translation || parsed.scenes?.translationModel || "";
+          let legacyTrans = typeof rawLegacyTrans === "string" ? rawLegacyTrans.trim() : "";
+          if (!legacyTrans && parsed.translationTarget?.providerId && parsed.translationTarget?.modelId) {
+            const p = providers.find((x) => x.id === parsed.translationTarget.providerId);
+            if (p && p.apiKeys.length > 0) {
+              legacyTrans = `api::${p.id}::${parsed.translationTarget.modelId}`;
+            }
+          }
+          const rawLegacyClassify = parsed.scenes?.classify || parsed.scenes?.classifyModel || "";
+          const legacyClassify = typeof rawLegacyClassify === "string" ? rawLegacyClassify.trim() : "";
+          const rawLegacyStrat = parsed.translationStrategy || parsed.scenes?.translationStrategy || "";
+          let legacyAsk = "";
+          let legacyAskEff = "medium";
+          try {
+            const rawAsk = Zotero.Prefs.get(ASK_MODEL_PREF_KEY, true);
+            if (rawAsk && typeof rawAsk === "string") {
+              const pAsk = parseUnifiedModelKey(rawAsk.trim());
+              if (pAsk) legacyAsk = `${pAsk.kind}::${pAsk.sourceId}::${pAsk.modelId}`;
+            }
+            const rawEff = Zotero.Prefs.get(ASK_EFFORT_PREF_KEY, true);
+            if (rawEff && ALL_EFFORTS.includes(rawEff)) legacyAskEff = rawEff;
+          } catch (_) {}
+
+          const defaultModel = legacyTrans || legacyAsk || "";
+          defaults = {
+            defaultModel,
+            defaultEffort: "low",
+            translationModel: "follow_default",
+            translationEffort: "follow_default",
+            translationStrategy: validStrat.has(rawLegacyStrat) ? rawLegacyStrat : "auto",
+            askModel: legacyAsk && legacyAsk !== defaultModel ? legacyAsk : "follow_default",
+            askEffort: legacyAskEff,
+            classifyModel:
+              legacyClassify && legacyClassify !== "follow_translation" && legacyClassify !== defaultModel
+                ? legacyClassify
+                : "follow_default",
+            classifyEffort: "follow_default"
+          };
+        }
 
         return {
-          version: 3,
-          activeSourceId,
-          scenes,
-          translationStrategy,
+          version: 4,
+          defaults,
           cliSources,
           providers
         };
@@ -421,17 +549,21 @@ function saveBackendConfig(cfg) {
     agy: normalizeCLISource(cfg?.cliSources?.agy, "agy"),
     codex: normalizeCLISource(cfg?.cliSources?.codex, "codex")
   };
-  const allValidSourceIds = new Set(["agy", "codex", ...providers.map((p) => p.id)]);
-  const activeSourceId = allValidSourceIds.has(cfg?.activeSourceId) ? cfg.activeSourceId : "agy";
+  const d = cfg?.defaults || {};
   const validStrat = new Set(["auto", "page_batch", "prefetch", "single"]);
   const normalized = {
-    version: 3,
-    activeSourceId,
-    scenes: {
-      translation: String(cfg?.scenes?.translation || "").trim(),
-      classify: String(cfg?.scenes?.classify || "follow_translation").trim() || "follow_translation"
+    version: 4,
+    defaults: {
+      defaultModel: String(d.defaultModel || "").trim(),
+      defaultEffort: normalizeEffortValue(d.defaultEffort, false, "low"),
+      translationModel: String(d.translationModel || "follow_default").trim() || "follow_default",
+      translationEffort: normalizeEffortValue(d.translationEffort, true, "follow_default"),
+      translationStrategy: validStrat.has(d.translationStrategy) ? d.translationStrategy : "auto",
+      askModel: String(d.askModel || "follow_default").trim() || "follow_default",
+      askEffort: normalizeEffortValue(d.askEffort, true, "medium"),
+      classifyModel: String(d.classifyModel || "follow_default").trim() || "follow_default",
+      classifyEffort: normalizeEffortValue(d.classifyEffort, true, "follow_default")
     },
-    translationStrategy: validStrat.has(cfg?.translationStrategy) ? cfg.translationStrategy : "auto",
     cliSources,
     providers
   };
@@ -445,13 +577,165 @@ function getProviderById(cfg, providerId) {
   return (cfg?.providers || []).find((p) => p.id === providerId) || null;
 }
 
+function getProviderEnabledKeys(provider) {
+  if (!provider || provider.enabled === false) return [];
+  return (provider.apiKeys || []).filter((k) => k && k.enabled && String(k.value || "").trim().length > 0);
+}
+
 function getConfiguredDirectProviders(cfg) {
-  return (cfg?.providers || []).filter((p) => p.apiKey && p.apiKey.trim().length > 0);
+  return (cfg?.providers || []).filter((p) => p.enabled !== false && getProviderEnabledKeys(p).length > 0);
+}
+
+function getProviderAllModels(provider) {
+  const seen = new Set();
+  const all = [];
+  const customSet = new Set(provider?.customModels || []);
+  const push = (id) => {
+    const clean = String(id || "").trim();
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      all.push(clean);
+    }
+  };
+  for (const m of provider?.enabledModels || []) push(m);
+  for (const m of provider?.fetchedModels || []) push(m);
+  for (const m of provider?.customModels || []) push(m);
+  const enabledSet = new Set(provider?.enabledModels || []);
+  return all.map((id) => ({ id, enabled: enabledSet.has(id), custom: customSet.has(id) }));
+}
+
+function getCLISourceAllModels(cliSrc, cliId) {
+  const def = BUILTIN_CLI_SOURCES[cliId];
+  const seen = new Set();
+  const all = [];
+  const customSet = new Set(cliSrc?.customModels || []);
+  const push = (id) => {
+    const clean = String(id || "").trim();
+    if (clean && !seen.has(clean)) {
+      seen.add(clean);
+      all.push(clean);
+    }
+  };
+  for (const m of def?.defaultModels || []) push(m);
+  for (const m of cliSrc?.fetchedModels || []) push(m);
+  for (const m of cliSrc?.enabledModels || []) push(m);
+  for (const m of cliSrc?.customModels || []) push(m);
+  const enabledSet = new Set(cliSrc?.enabledModels || []);
+  return all.map((id) => ({ id, enabled: enabledSet.has(id), custom: customSet.has(id) }));
+}
+
+class LectorLLMError extends Error {
+  constructor(message, meta = {}) {
+    super(message);
+    this.name = "LectorLLMError";
+    this.code = meta.code || "unknown"; // "rate_limit" | "auth_error" | "unconfigured" | "model_error" | "network" | "unknown"
+    this.status = meta.status || 0;
+    this.providerId = meta.providerId || "";
+    this.providerName = meta.providerName || "";
+    this.sourceKind = meta.sourceKind || "";
+    this.modelId = meta.modelId || "";
+    this.rawDetail = meta.rawDetail || message;
+  }
+}
+
+function classifyLLMError(err, fallbackMeta = {}) {
+  if (err instanceof LectorLLMError) return err;
+  const raw = String(err?.message || err || "请求失败");
+  const lower = raw.toLowerCase();
+  let code = fallbackMeta.code || "unknown";
+  if (lower.includes("尚未配置") || lower.includes("未配置")) code = "unconfigured";
+  else if (/\b(401|403)\b|unauthorized|invalid.*api.*key|authentication|未登录|login/i.test(lower)) code = "auth_error";
+  else if (/\b(429|503|504|408)\b|rate.?limit|quota|too many|timeout|超时|限流/i.test(lower)) code = "rate_limit";
+  else if (/\b404\b|model.*not.*found|does not exist/i.test(lower)) code = "model_error";
+  return new LectorLLMError(raw, {
+    code,
+    providerId: fallbackMeta.providerId || "",
+    providerName: fallbackMeta.providerName || "",
+    sourceKind: fallbackMeta.sourceKind || "",
+    modelId: fallbackMeta.modelId || "",
+    rawDetail: raw
+  });
+}
+
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+function formatLectorErrorSummary(err) {
+  const e = err instanceof LectorLLMError ? err : classifyLLMError(err);
+  const prov = e.providerName || (e.providerId === "deepseek" ? "DeepSeek" : (e.providerId === "agy" ? "Antigravity CLI" : (e.providerId === "codex" ? "Codex CLI" : "")));
+  const model = e.modelId || "";
+  if (e.code === "unconfigured") {
+    return {
+      code: "unconfigured",
+      title: "尚未配置可用模型",
+      rawDetail: e.rawDetail || e.message,
+      providerId: e.providerId,
+      providerName: prov,
+      modelId: model,
+      isAuth: false,
+      isUnconfigured: true
+    };
+  }
+  if (e.code === "auth_error") {
+    return {
+      code: "auth_error",
+      title: e.sourceKind === "cli"
+        ? `${prov || "本机 CLI"} 未登录或无权限`
+        : `${prov || "供应商"} 密钥无效或已过期`,
+      rawDetail: e.rawDetail || e.message,
+      providerId: e.providerId,
+      providerName: prov,
+      modelId: model,
+      isAuth: true,
+      isUnconfigured: false
+    };
+  }
+  if (e.code === "rate_limit") {
+    return {
+      code: "rate_limit",
+      title: `${model || prov || "当前模型"} 限流或响应超时`,
+      rawDetail: e.rawDetail || e.message,
+      providerId: e.providerId,
+      providerName: prov,
+      modelId: model,
+      isAuth: false,
+      isUnconfigured: false
+    };
+  }
+  if (e.code === "model_error") {
+    return {
+      code: "model_error",
+      title: `${model || "该模型"} 不存在或无权限`,
+      rawDetail: e.rawDetail || e.message,
+      providerId: e.providerId,
+      providerName: prov,
+      modelId: model,
+      isAuth: false,
+      isUnconfigured: false
+    };
+  }
+  const cleanMsg = String(e.message || "请求失败").replace(/^[^：:]+[：:]\s*/, "").slice(0, 64);
+  return {
+    code: e.code || "unknown",
+    title: `${model || prov || "请求"} 异常：${cleanMsg}`,
+    rawDetail: e.rawDetail || e.message,
+    providerId: e.providerId,
+    providerName: prov,
+    modelId: model,
+    isAuth: false,
+    isUnconfigured: false
+  };
 }
 
 function parseUnifiedModelKey(key) {
   const s = String(key || "").trim();
-  if (!s) return null;
+  if (!s || s === "follow_default" || s === "follow_translation") return null;
   if (s.startsWith("cli::")) {
     const rest = s.slice(5);
     const sep = rest.indexOf("::");
@@ -467,7 +751,6 @@ function parseUnifiedModelKey(key) {
     const sep = rest.indexOf("::");
     if (sep > 0) return { kind: "api", sourceId: rest.slice(0, sep), modelId: rest.slice(sep + 2) };
   }
-  // Legacy bare agy model IDs
   for (const suf of ["-xhigh", "-high", "-medium", "-low"]) {
     if (s.endsWith(suf)) {
       const fam = s.slice(0, -suf.length);
@@ -483,42 +766,37 @@ function parseUnifiedModelKey(key) {
 }
 
 function inferDirectModelCapability(modelId) {
-  const lower = String(modelId || "").toLowerCase();
-  if (/(?:deepseek-reasoner|deepseek-r1|\/r1(?:-|$))/.test(lower)) {
-    return { tag: "推理", efforts: [], defaultEffort: "off", effortMode: "none" };
-  }
-  if (/(?:^o1\b|^o3\b|^o4\b|\/o1\b|\/o3\b|\/o4\b|gpt-5|gemini-2\.5|gemini-3|claude-3\.7|claude-sonnet-4|claude-opus-4|claude-4|claude-5|qwen3|qwq|thinking)/.test(lower)) {
-    return { tag: "可调思考", efforts: ["off", "low", "medium", "high"], defaultEffort: "medium", effortMode: "api_param" };
-  }
-  if (/(?:mini|flash|haiku|lite|fast)/.test(lower)) {
-    return { tag: "快速", efforts: [], defaultEffort: "off", effortMode: "none" };
-  }
-  return { tag: "", efforts: [], defaultEffort: "off", effortMode: "none" };
+  return { tag: "", efforts: ALL_EFFORTS.slice(), defaultEffort: "low", effortMode: "api_param" };
 }
 
 function buildDirectModelsEndpoint(baseUrl) {
   const clean = String(baseUrl || "").trim().replace(/\/+$/, "");
-  if (!clean) throw new Error("请先填写 API Base URL");
+  if (!clean) throw new LectorLLMError("请先填写 API Base URL", { code: "unconfigured" });
   const stripped = clean.replace(/\/chat\/completions$/i, "");
   if (/\/models$/i.test(stripped)) return stripped;
   return `${stripped}/models`;
 }
 
-async function fetchProviderModelsFromAPI(provider) {
+async function fetchProviderModelsFromAPI(provider, explicitKey = "") {
   if (!provider?.baseUrl || !provider.baseUrl.trim()) {
-    throw new Error("请先填写 Base URL");
+    throw new LectorLLMError("请先填写 Base URL", { code: "unconfigured", providerId: provider?.id, providerName: provider?.name });
   }
   const endpoint = buildDirectModelsEndpoint(provider.baseUrl);
+  const firstKey = explicitKey || getProviderEnabledKeys(provider)[0]?.value || provider.apiKeys?.[0]?.value || "";
   const headers = { "Accept": "application/json" };
-  if (provider.apiKey && provider.apiKey.trim()) {
-    headers["Authorization"] = `Bearer ${provider.apiKey.trim()}`;
-  }
+  if (firstKey) headers["Authorization"] = `Bearer ${firstKey.trim()}`;
   const fetchFn = getPrivilegedFetch();
   const resp = await fetchFn(endpoint, { method: "GET", headers });
   const data = await resp.json().catch(() => ({}));
   if (!resp.ok) {
     const msg = data?.error?.message || data?.message || `HTTP ${resp.status}`;
-    throw new Error(`拉取模型失败：${msg}`);
+    throw new LectorLLMError(`拉取模型失败：${msg}`, {
+      code: resp.status === 401 || resp.status === 403 ? "auth_error" : "network",
+      status: resp.status,
+      providerId: provider.id,
+      providerName: provider.name,
+      rawDetail: `HTTP ${resp.status} · ${msg}`
+    });
   }
   const rawArr = Array.isArray(data?.data) ? data.data : (Array.isArray(data?.models) ? data.models : []);
   const seen = new Set();
@@ -532,6 +810,101 @@ async function fetchProviderModelsFromAPI(provider) {
   }
   ids.sort((a, b) => a.localeCompare(b));
   return ids;
+}
+
+// Per-key runtime cooldown on 401/402/403/429 (90s)
+const _apiKeyCooldownUntil = new Map();
+const API_KEY_COOLDOWN_MS = 90 * 1000;
+
+async function probeSingleAPIKey(baseUrl, apiKeyValue) {
+  const cleanUrl = String(baseUrl || "").trim();
+  if (!/^https?:\/\//i.test(cleanUrl)) {
+    return { status: "err", msg: "Base URL 格式无效" };
+  }
+  const fetchFn = getPrivilegedFetch();
+  const endpoint = buildDirectModelsEndpoint(cleanUrl);
+  try {
+    const resp = await fetchFn(endpoint, {
+      method: "GET",
+      headers: {
+        "Accept": "application/json",
+        "Authorization": `Bearer ${String(apiKeyValue || "").trim()}`
+      }
+    });
+    if (resp.ok) return { status: "ok" };
+    const data = await resp.json().catch(() => ({}));
+    const rawMsg = data?.error?.message || data?.message || `HTTP ${resp.status}`;
+    if (resp.status === 401 || resp.status === 403) return { status: "err", msg: `${resp.status} 密钥无效` };
+    if (resp.status === 402) return { status: "err", msg: "402 余额不足" };
+    if (resp.status === 429) return { status: "err", msg: "429 触发限流" };
+    if (resp.status === 404) {
+      // Some OpenAI-compatible gateways disable GET /models; treat 404 on /models as reachable unless auth fails
+      return { status: "ok" };
+    }
+    return { status: "err", msg: `${resp.status} ${String(rawMsg).slice(0, 40)}` };
+  } catch (err) {
+    return { status: "err", msg: String(err?.message || "无法连接").slice(0, 50) };
+  }
+}
+
+async function testProviderConnection(provider) {
+  const activeKeys = getProviderEnabledKeys(provider);
+  const cleanUrl = String(provider?.baseUrl || "").trim();
+  if (!cleanUrl || activeKeys.length === 0) {
+    return { tone: "err", text: "请先填写 Base URL 并启用至少一个密钥", keyResults: {} };
+  }
+  if (!/^https?:\/\//i.test(cleanUrl)) {
+    const keyResults = {};
+    for (const k of activeKeys) keyResults[k.id] = { status: "err", msg: "Base URL 格式无效" };
+    return { tone: "err", text: "无法连接：Base URL 格式无效", keyResults };
+  }
+  const keyResults = {};
+  let okCount = 0;
+  await Promise.all(
+    activeKeys.map(async (k) => {
+      const res = await probeSingleAPIKey(cleanUrl, k.value);
+      keyResults[k.id] = res;
+      if (res.status === "ok") {
+        okCount += 1;
+        _apiKeyCooldownUntil.delete(k.id);
+      }
+    })
+  );
+  if (okCount === activeKeys.length) {
+    return {
+      tone: "ok",
+      text: activeKeys.length === 1 ? "接口与密钥连通" : `${okCount}/${activeKeys.length} 个密钥均连通`,
+      keyResults
+    };
+  }
+  if (okCount > 0) {
+    return {
+      tone: "warn",
+      text: `${okCount}/${activeKeys.length} 个密钥可用（${activeKeys.length - okCount} 个无效）`,
+      keyResults
+    };
+  }
+  return { tone: "err", text: "全部密钥无效或无法连接", keyResults };
+}
+
+async function testSingleModelReachability(cfg, kind, sourceId, modelId) {
+  try {
+    if (kind === "cli") {
+      const cliSrc = cfg.cliSources?.[sourceId];
+      if (sourceId === "agy") {
+        await callAntigravityCLI(cliSrc, "Reply OK only.", "ping", modelId, "low");
+      } else {
+        await callCodexCLI(cliSrc, "Reply OK only.", "ping", modelId, "low");
+      }
+      return { status: "ok" };
+    }
+    const provider = getProviderById(cfg, sourceId);
+    await callDirectChatCompletion(provider, "Reply OK only.", "ping", modelId, "off", 6);
+    return { status: "ok" };
+  } catch (err) {
+    const e = classifyLLMError(err, { sourceKind: kind, providerId: sourceId, modelId });
+    return { status: "err", msg: e.rawDetail || e.message || "模型不可达" };
+  }
 }
 
 // MARK: - Native Zotero Subprocess Engine (Cross-Platform agy & codex CLI)
@@ -734,7 +1107,13 @@ async function callAntigravityCLI(cliSrc, systemPrompt, userPrompt, modelId, eff
   if (!sp) throw new Error("当前 Zotero 环境不支持本机 CLI 子进程调用");
   const det = await detectCLIBinary("agy", cliSrc?.binaryPath || "", false);
   if (!det.found || !det.path) {
-    throw new Error("未检测到本机 agy CLI，请在「设置 → 模型来源」核对路径或改用 API 服务商");
+    throw new LectorLLMError("未检测到本机 agy CLI，请在左侧「供应商」核对路径或改用 API", {
+      code: "unconfigured",
+      sourceKind: "cli",
+      providerId: "agy",
+      providerName: "Antigravity CLI",
+      modelId: modelId || ""
+    });
   }
 
   const env = await buildEnrichedCLIEnv();
@@ -787,11 +1166,21 @@ async function callAntigravityCLI(cliSrc, systemPrompt, userPrompt, modelId, eff
 
   const finalText = (streamedText || fallbackResponse).trim();
   if (failureMsg) {
-    throw new Error(`Antigravity CLI 调用失败：${failureMsg}`);
+    throw classifyLLMError(new Error(`Antigravity CLI 调用失败：${failureMsg}`), {
+      sourceKind: "cli",
+      providerId: "agy",
+      providerName: "Antigravity CLI",
+      modelId: modelId || ""
+    });
   }
   if (!finalText) {
     const errDetail = stderrRaw.trim().slice(0, 260) || `退出码 ${waitRes?.exitCode ?? "?"}`;
-    throw new Error(`Antigravity CLI 返回为空：${errDetail}`);
+    throw classifyLLMError(new Error(`Antigravity CLI 返回为空：${errDetail}`), {
+      sourceKind: "cli",
+      providerId: "agy",
+      providerName: "Antigravity CLI",
+      modelId: modelId || ""
+    });
   }
   return finalText;
 }
@@ -844,7 +1233,13 @@ async function callCodexCLI(cliSrc, systemPrompt, userPrompt, modelId, effort) {
   if (!sp) throw new Error("当前 Zotero 环境不支持本机 CLI 子进程调用");
   const det = await detectCLIBinary("codex", cliSrc?.binaryPath || "", false);
   if (!det.found || !det.path) {
-    throw new Error("未检测到本机 codex CLI，请在「设置 → 模型来源」核对路径或改用 API 服务商");
+    throw new LectorLLMError("未检测到本机 codex CLI，请在左侧「供应商」核对路径或改用 API", {
+      code: "unconfigured",
+      sourceKind: "cli",
+      providerId: "codex",
+      providerName: "Codex CLI",
+      modelId: modelId || ""
+    });
   }
 
   const env = await buildEnrichedCLIEnv();
@@ -909,14 +1304,18 @@ async function callCodexCLI(cliSrc, systemPrompt, userPrompt, modelId, effort) {
   const fallback = stdoutRaw.trim();
   if (waitRes?.exitCode === 0 && fallback && !fallback.startsWith("{")) return fallback;
   const detail = errText || stderrRaw.trim().slice(0, 260) || `退出码 ${waitRes?.exitCode ?? "?"}`;
-  throw new Error(`Codex CLI 调用失败：${detail}`);
+  throw classifyLLMError(new Error(`Codex CLI 调用失败：${detail}`), {
+    sourceKind: "cli",
+    providerId: "codex",
+    providerName: "Codex CLI",
+    modelId: modelId || ""
+  });
 }
 
-// Unified model catalog across ALL ready sources (equalized CLI + API)
+// Unified model catalog across ALL ready sources (equalized CLI + API, universal thinking effort)
 function getUnifiedModelCatalog(cfg, includeUncheckedCLI = false) {
   const list = [];
 
-  // 1. CLI sources (Antigravity CLI, Codex CLI)
   for (const cliId of ["agy", "codex"]) {
     const cliSrc = cfg.cliSources?.[cliId];
     const def = BUILTIN_CLI_SOURCES[cliId];
@@ -924,58 +1323,40 @@ function getUnifiedModelCatalog(cfg, includeUncheckedCLI = false) {
     if (!cliSrc?.enabled) continue;
     if (!includeUncheckedCLI && snap.checked && !snap.found) continue;
     for (const modelId of cliSrc.enabledModels || []) {
-      if (cliId === "agy") {
-        const meta = AGY_MODEL_FAMILIES.find((m) => m.id === modelId);
-        list.push({
-          id: `cli::agy::${modelId}`,
-          rawModelId: modelId,
-          name: meta ? meta.name : modelId,
-          fullName: modelId,
-          tag: meta ? meta.tag : "CLI",
-          sourceKind: "cli",
-          sourceId: "agy",
-          providerName: def.name,
-          efforts: meta ? meta.efforts.slice() : ["low", "medium", "high"],
-          defaultEffort: meta ? meta.defaultEffort : "low",
-          effortMode: "agy_suffix"
-        });
-      } else {
-        const meta = CODEX_DEFAULT_MODELS.find((m) => m.id === modelId);
-        list.push({
-          id: `cli::codex::${modelId}`,
-          rawModelId: modelId,
-          name: meta ? meta.name : modelId,
-          fullName: modelId,
-          tag: meta ? meta.tag : "CLI",
-          sourceKind: "cli",
-          sourceId: "codex",
-          providerName: def.name,
-          efforts: meta ? meta.efforts.slice() : ["low", "medium", "high"],
-          defaultEffort: meta ? meta.defaultEffort : "medium",
-          effortMode: "codex_flag"
-        });
-      }
+      list.push({
+        id: `cli::${cliId}::${modelId}`,
+        rawModelId: modelId,
+        name: modelId,
+        fullName: modelId,
+        sourceKind: "cli",
+        sourceId: cliId,
+        icon: def.icon,
+        shortName: def.shortName,
+        providerName: def.name,
+        efforts: ALL_EFFORTS.slice(),
+        defaultEffort: cliId === "codex" ? "medium" : "low",
+        effortMode: cliId === "agy" ? "agy_suffix" : "codex_flag"
+      });
     }
   }
 
-  // 2. OpenAI-compatible API providers with API Key configured
   for (const p of getConfiguredDirectProviders(cfg)) {
     const models = p.enabledModels.length ? p.enabledModels : p.fetchedModels.slice(0, 3);
     for (const modelId of models) {
-      const cap = inferDirectModelCapability(modelId);
       const shortDisplay = modelId.includes("/") ? modelId.split("/").slice(1).join("/") : modelId;
       list.push({
         id: `api::${p.id}::${modelId}`,
         rawModelId: modelId,
         name: shortDisplay,
         fullName: modelId,
-        tag: cap.tag,
         sourceKind: "api",
         sourceId: p.id,
+        icon: p.icon || "api",
+        shortName: p.shortName || p.name,
         providerName: p.name,
-        efforts: cap.efforts,
-        defaultEffort: cap.defaultEffort,
-        effortMode: cap.effortMode
+        efforts: ALL_EFFORTS.slice(),
+        defaultEffort: "low",
+        effortMode: "api_param"
       });
     }
   }
@@ -983,8 +1364,48 @@ function getUnifiedModelCatalog(cfg, includeUncheckedCLI = false) {
   return list;
 }
 
+function getDuplicateModelNames(catalog) {
+  const counts = new Map();
+  for (const m of catalog || []) {
+    counts.set(m.name, (counts.get(m.name) || 0) + 1);
+  }
+  const dups = new Set();
+  for (const [k, v] of counts) {
+    if (v > 1) dups.add(k);
+  }
+  return dups;
+}
+
+function resolveEffectiveSceneModelKey(cfg, sceneName = "translation") {
+  const d = cfg?.defaults || {};
+  const map = {
+    default: d.defaultModel,
+    translation: d.translationModel,
+    ask: d.askModel,
+    classify: d.classifyModel
+  };
+  const raw = map[sceneName];
+  if (!raw || raw === "follow_default" || raw === "follow_translation") {
+    return d.defaultModel || "";
+  }
+  return raw;
+}
+
+function resolveEffectiveSceneEffort(cfg, sceneName = "translation") {
+  const d = cfg?.defaults || {};
+  const baseEff = normalizeEffortValue(d.defaultEffort, false, "low");
+  const map = {
+    default: baseEff,
+    translation: d.translationEffort,
+    ask: d.askEffort,
+    classify: d.classifyEffort
+  };
+  const raw = map[sceneName];
+  if (!raw || raw === "follow_default") return baseEff;
+  return normalizeEffortValue(raw, false, baseEff);
+}
+
 async function resolveSceneModelTarget(cfg, sceneName = "translation", explicitKey = "") {
-  // Ensure enabled CLI binaries have been probed at least once
   for (const cliId of ["agy", "codex"]) {
     if (cfg.cliSources?.[cliId]?.enabled && !_cliDetectCache[cliId].checked) {
       await detectCLIBinary(cliId, cfg.cliSources[cliId].binaryPath || "", false);
@@ -999,24 +1420,26 @@ async function resolveSceneModelTarget(cfg, sceneName = "translation", explicitK
     const exactId = `${parsed.kind}::${parsed.sourceId}::${parsed.modelId}`;
     const inCatalog = catalog.find((m) => m.id === exactId);
     if (inCatalog) return inCatalog;
-    // Allow direct execution if API key or CLI is ready even if model wasn't in enabled list
     if (parsed.kind === "api") {
       const p = getProviderById(cfg, parsed.sourceId);
-      if (p && p.apiKey) {
+      if (p && p.enabled !== false && getProviderEnabledKeys(p).length > 0) {
         return {
           id: exactId,
           rawModelId: parsed.modelId,
           name: parsed.modelId,
           sourceKind: "api",
           sourceId: p.id,
+          icon: p.icon || "api",
+          shortName: p.shortName || p.name,
           providerName: p.name,
-          efforts: inferDirectModelCapability(parsed.modelId).efforts,
-          defaultEffort: inferDirectModelCapability(parsed.modelId).defaultEffort,
-          effortMode: inferDirectModelCapability(parsed.modelId).effortMode
+          efforts: ALL_EFFORTS.slice(),
+          defaultEffort: "low",
+          effortMode: "api_param"
         };
       }
     } else if (parsed.kind === "cli") {
       const snap = getCLIDetectSnapshot(parsed.sourceId);
+      const def = BUILTIN_CLI_SOURCES[parsed.sourceId];
       if (cfg.cliSources?.[parsed.sourceId]?.enabled && snap.found) {
         return {
           id: exactId,
@@ -1024,9 +1447,11 @@ async function resolveSceneModelTarget(cfg, sceneName = "translation", explicitK
           name: parsed.modelId,
           sourceKind: "cli",
           sourceId: parsed.sourceId,
-          providerName: BUILTIN_CLI_SOURCES[parsed.sourceId]?.name || parsed.sourceId,
-          efforts: ["low", "medium", "high"],
-          defaultEffort: "low",
+          icon: def?.icon || "api",
+          shortName: def?.shortName || parsed.sourceId,
+          providerName: def?.name || parsed.sourceId,
+          efforts: ALL_EFFORTS.slice(),
+          defaultEffort: parsed.sourceId === "codex" ? "medium" : "low",
           effortMode: parsed.sourceId === "agy" ? "agy_suffix" : "codex_flag"
         };
       }
@@ -1039,47 +1464,58 @@ async function resolveSceneModelTarget(cfg, sceneName = "translation", explicitK
     if (hit) return hit;
   }
 
-  let sceneKey = cfg.scenes?.[sceneName] || "";
-  if (sceneName === "classify" && (!sceneKey || sceneKey === "follow_translation")) {
-    sceneKey = cfg.scenes?.translation || "";
-  }
+  const sceneKey = resolveEffectiveSceneModelKey(cfg, sceneName);
   const sceneHit = tryResolveKey(sceneKey);
   if (sceneHit) return sceneHit;
 
+  const defHit = tryResolveKey(cfg.defaults?.defaultModel);
+  if (defHit) return defHit;
+
   if (catalog.length > 0) return catalog[0];
-  throw new Error("尚未配置可用模型，请打开侧边栏「设置」填入 API Key 或启用本机 CLI");
+  throw new LectorLLMError("尚未配置可用模型，请打开左侧「供应商」接入本机 CLI 或 API", { code: "unconfigured" });
 }
 
 function getEffectiveTranslationStrategy(cfg) {
-  const pref = cfg?.translationStrategy || "auto";
+  const pref = cfg?.defaults?.translationStrategy || "auto";
   if (pref === "page_batch" || pref === "prefetch" || pref === "single") return pref;
-  const tKey = cfg?.scenes?.translation || "";
+  const tKey = resolveEffectiveSceneModelKey(cfg, "translation");
   const parsed = parseUnifiedModelKey(tKey);
   if (parsed) {
     return parsed.kind === "cli" ? "page_batch" : "prefetch";
   }
-  // Auto-fallback: if any API key is configured and agy isn't ready, use prefetch; if CLI is ready, use page_batch
   if (cfg?.cliSources?.agy?.enabled && getCLIDetectSnapshot("agy").found) return "page_batch";
   if (cfg?.cliSources?.codex?.enabled && getCLIDetectSnapshot("codex").found) return "page_batch";
   return "prefetch";
 }
 
-async function callUnifiedLLM(cfg, sceneName, systemPrompt, userPrompt, explicitModelKey = "", effort = "") {
+async function callUnifiedLLM(cfg, sceneName, systemPrompt, userPrompt, explicitModelKey = "", explicitEffort = "") {
   const target = await resolveSceneModelTarget(cfg, sceneName, explicitModelKey);
-  if (target.sourceKind === "cli") {
-    const cliSrc = cfg.cliSources?.[target.sourceId];
-    const eff = effort || target.defaultEffort || "low";
-    if (target.sourceId === "agy") {
-      return await callAntigravityCLI(cliSrc, systemPrompt, userPrompt, target.rawModelId, eff);
-    }
-    if (target.sourceId === "codex") {
-      return await callCodexCLI(cliSrc, systemPrompt, userPrompt, target.rawModelId, eff);
-    }
-    throw new Error(`不支持的 CLI 来源：${target.sourceId}`);
-  }
+  const eff = explicitEffort
+    ? normalizeEffortValue(explicitEffort, false, "low")
+    : resolveEffectiveSceneEffort(cfg, sceneName);
 
-  const provider = getProviderById(cfg, target.sourceId);
-  return await callDirectChatCompletion(provider, systemPrompt, userPrompt, target.rawModelId, effort);
+  try {
+    if (target.sourceKind === "cli") {
+      const cliSrc = cfg.cliSources?.[target.sourceId];
+      if (target.sourceId === "agy") {
+        return await callAntigravityCLI(cliSrc, systemPrompt, userPrompt, target.rawModelId, eff);
+      }
+      if (target.sourceId === "codex") {
+        return await callCodexCLI(cliSrc, systemPrompt, userPrompt, target.rawModelId, eff);
+      }
+      throw new LectorLLMError(`不支持的 CLI 来源：${target.sourceId}`, { code: "unknown" });
+    }
+
+    const provider = getProviderById(cfg, target.sourceId);
+    return await callDirectChatCompletion(provider, systemPrompt, userPrompt, target.rawModelId, eff);
+  } catch (err) {
+    throw classifyLLMError(err, {
+      sourceKind: target.sourceKind,
+      providerId: target.sourceId,
+      providerName: target.providerName,
+      modelId: target.rawModelId
+    });
+  }
 }
 
 function getPrivilegedFetch() {
@@ -1328,53 +1764,124 @@ function buildDirectChatEndpoint(baseUrl) {
   return `${clean}/chat/completions`;
 }
 
-async function callDirectChatCompletion(provider, systemPrompt, userPrompt, modelId = "", effort = "") {
-  if (!provider || !provider.apiKey || !provider.apiKey.trim()) {
-    throw new Error("未配置模型 API Key，请打开侧边栏「设置」填入或启用本机 CLI");
+async function callDirectChatCompletion(provider, systemPrompt, userPrompt, modelId = "", effort = "", maxTokens = 0) {
+  const activeKeys = getProviderEnabledKeys(provider);
+  if (!provider || activeKeys.length === 0) {
+    throw new LectorLLMError("未配置模型 API Key，请打开左侧「供应商」填入或启用本机 CLI", {
+      code: "unconfigured",
+      providerId: provider?.id || "",
+      providerName: provider?.name || ""
+    });
   }
   const endpoint = buildDirectChatEndpoint(provider.baseUrl);
   const model = String(modelId || provider.enabledModels?.[0] || "").trim();
   if (!model) {
-    throw new Error(`请先为 ${provider.name} 启用至少一个模型`);
+    throw new LectorLLMError(`请先为 ${provider.name} 启用至少一个模型`, {
+      code: "unconfigured",
+      providerId: provider.id,
+      providerName: provider.name
+    });
   }
   const isFixedReasoning = /(?:reasoner|^o1\b|^o3\b|^o4\b|r1\b)/i.test(model);
-  const cap = inferDirectModelCapability(model);
-
-  const reqBody = {
-    model,
-    messages: [
-      { role: "system", content: systemPrompt },
-      { role: "user", content: userPrompt }
-    ]
-  };
-  if (!isFixedReasoning) {
-    reqBody.temperature = 0.2;
-  }
   const cleanEffort = String(effort || "").trim().toLowerCase();
-  if (cap.effortMode === "api_param" && ["low", "medium", "high"].includes(cleanEffort)) {
-    reqBody.reasoning_effort = cleanEffort;
-  }
+  const buildReqBody = (includeEffort) => {
+    const body = {
+      model,
+      messages: [
+        { role: "system", content: systemPrompt },
+        { role: "user", content: userPrompt }
+      ]
+    };
+    if (!isFixedReasoning) body.temperature = 0.2;
+    if (maxTokens > 0) body.max_tokens = maxTokens;
+    if (includeEffort && ["low", "medium", "high", "xhigh"].includes(cleanEffort)) {
+      body.reasoning_effort = cleanEffort === "xhigh" ? "high" : cleanEffort;
+    }
+    return body;
+  };
+
+  // Order keys by user drag-priority, putting non-cooled-down keys first
+  const now = Date.now();
+  const orderedKeys = [
+    ...activeKeys.filter((k) => (_apiKeyCooldownUntil.get(k.id) || 0) <= now),
+    ...activeKeys.filter((k) => (_apiKeyCooldownUntil.get(k.id) || 0) > now)
+  ];
 
   const fetchFn = getPrivilegedFetch();
-  const resp = await fetchFn(endpoint, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "Authorization": `Bearer ${provider.apiKey.trim()}`
-    },
-    body: JSON.stringify(reqBody)
-  });
+  let lastErr = null;
 
-  const data = await resp.json().catch(() => ({}));
-  if (!resp.ok) {
-    const msg = data?.error?.message || data?.message || `HTTP ${resp.status}`;
-    throw new Error(`API 请求失败：${msg}`);
+  for (const keyObj of orderedKeys) {
+    let tryEffort = ["low", "medium", "high", "xhigh"].includes(cleanEffort);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let resp;
+      try {
+        resp = await fetchFn(endpoint, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "Authorization": `Bearer ${keyObj.value.trim()}`
+          },
+          body: JSON.stringify(buildReqBody(tryEffort))
+        });
+      } catch (netErr) {
+        lastErr = new LectorLLMError(`网络请求失败：${netErr?.message || "无法连接"}`, {
+          code: "rate_limit",
+          providerId: provider.id,
+          providerName: provider.name,
+          sourceKind: "api",
+          modelId: model,
+          rawDetail: String(netErr?.message || netErr)
+        });
+        break;
+      }
+
+      const data = await resp.json().catch(() => ({}));
+      if (resp.ok) {
+        _apiKeyCooldownUntil.delete(keyObj.id);
+        const content = data?.choices?.[0]?.message?.content;
+        if (typeof content !== "string" || !content.trim()) {
+          throw new LectorLLMError("模型返回为空", {
+            code: "unknown",
+            providerId: provider.id,
+            providerName: provider.name,
+            sourceKind: "api",
+            modelId: model
+          });
+        }
+        return content.trim();
+      }
+
+      const rawMsg = data?.error?.message || data?.message || `HTTP ${resp.status}`;
+      // Auto-retry once without reasoning_effort if endpoint rejects unknown parameter (HTTP 400)
+      if (resp.status === 400 && tryEffort && /reasoning_effort|unknown|unrecognized|extra_forbidden|not supported/i.test(rawMsg)) {
+        tryEffort = false;
+        continue;
+      }
+
+      const isAuth = resp.status === 401 || resp.status === 403;
+      const isQuotaOrRate = resp.status === 402 || resp.status === 429 || resp.status === 503 || resp.status === 504;
+      const isModelErr = resp.status === 404;
+
+      lastErr = new LectorLLMError(`${provider.name} 请求失败：${rawMsg}`, {
+        code: isAuth ? "auth_error" : (isQuotaOrRate ? "rate_limit" : (isModelErr ? "model_error" : "unknown")),
+        status: resp.status,
+        providerId: provider.id,
+        providerName: provider.name,
+        sourceKind: "api",
+        modelId: model,
+        rawDetail: `HTTP ${resp.status} · ${rawMsg}`
+      });
+
+      if (isAuth || isQuotaOrRate) {
+        _apiKeyCooldownUntil.set(keyObj.id, Date.now() + API_KEY_COOLDOWN_MS);
+        break; // silently fail over to next enabled key
+      }
+      // Non-key error (e.g. 404 model not found) -> no point retrying other keys
+      throw lastErr;
+    }
   }
-  const content = data?.choices?.[0]?.message?.content;
-  if (typeof content !== "string" || !content.trim()) {
-    throw new Error("模型返回为空");
-  }
-  return content.trim();
+
+  throw lastErr || new LectorLLMError("API 请求失败", { code: "unknown", providerId: provider.id, providerName: provider.name, modelId: model });
 }
 
 function buildDirectContextBlock({ sentence, title, glossary, surroundingParagraph }) {
@@ -1470,7 +1977,7 @@ async function directBackendHandle(path, method, payload, cfg) {
       await LocalPaperStore.save(paperId, rec);
       return { ok: true, glossary, pageCount: Number(body.pageCount) || 0 };
     } catch (err) {
-      if (body.refreshGlossary) throw err;
+      if (body.refreshGlossary || body.strictGlossaryError) throw err;
       return { ok: true, glossary: rec.glossary || "", pageCount: Number(body.pageCount) || 0 };
     }
   }
@@ -2430,6 +2937,7 @@ class LectorReaderController {
     this.activePronounNote = null;
     this.isLoadingCurrent = false;
     this.currentErrorMsg = null;
+    this.currentErrorObj = null;
     this.chunkOverlayMap = new Map();
     this.activeGutterEl = null;
 
@@ -2455,15 +2963,16 @@ class LectorReaderController {
     this.askPanelEl = null;
     this.toolbarBtn = null;
 
-    // Per-sentence Q&A history (backed by SQLite) & unified sidebar state
+    // Per-sentence Q&A history (backed by LocalPaperStore) & unified 3+3 sidebar state
     this.askHistoryMap = new Map();
-    this.sidebarMode = this.loadSidebarMode(); // "ask" | "annotations" | "glossary"
+    this.sidebarMode = this.loadSidebarMode(); // "ask" | "annotations" | "glossary" | "providers" | "models" | "about"
     this.askTab = "current"; // "current" | "all"
     this.annotationSubTab = "list"; // "list" | "styles"
     this.annotationFilterCat = "all"; // "all" | categoryId | "unmanaged"
     this.glossaryEditing = false;
     this.glossaryLoading = false;
     this.glossaryStatusMsg = "";
+    this.glossaryErrorObj = null;
     this.updateInfo = null; // { hasUpdate, latestVersion, updateLink, updateHash }
     this.updateChecking = false;
     this.updateInstalling = false;
@@ -2471,22 +2980,51 @@ class LectorReaderController {
     this.qaLoadedForPath = null;
     this.askLoadingSentence = null;
     this.askInputDraft = "";
-    this.availableModels = DEFAULT_ASK_MODELS.slice();
+    this.availableModels = [];
     this.selectedAskModel = this.loadAskModel();
     this.selectedAskEffort = this.loadAskEffort();
     this.modelsLoaded = false;
-    this.settingsModelSearch = "";
-    this.settingsAddingProvider = false;
-    this.settingsKeyVisible = false;
-    this.settingsProviderStatus = "";
-    this.settingsFetchingModels = false;
-    this.settingsTestingProvider = false;
+
+    // Providers / Models / Modal / Popover unified UI state
+    this.providerSearch = "";
+    this.defaultsShowScenes = true;
+    this.activePop = null;
+    this.popSearch = "";
+    this.popProvider = "all";
+    this.modalKind = null; // "provider" | "custom_provider" | null
+    this.modalProviderId = null;
+    this.modalShowAdvanced = false;
+    this.modalModelSearch = "";
+    this.modalNewModelDraft = "";
+    this.modalAddingKey = false;
+    this.modalEditingKeyId = null;
+    this.modalCopiedKeyId = null;
+    this.modalDragKeyId = null;
+    this.modalError = "";
+    this.cliDetecting = false;
+    this.connTesting = false;
+    this.connTestResult = null;
+    this.keyTestResults = {};
+    this.modelTesting = false;
+    this.modelTestResults = {};
+    this.modelRefreshing = false;
+    this.modelRefreshDone = false;
+    this.customDraft = { name: "", baseUrl: "", apiKey: "", initialModel: "" };
+    this.customTesting = false;
+    this.customTestResult = null;
+
     this.annotationStyleConfig = this.loadAnnotationStyleConfig();
     this.annotationIndexMap = new Map(); // annotationKey -> { category, tags, source }
     this.annotationIndexLoadedForPath = null;
     this.readoptBusyMsg = "";
     this.readoptStatusMsg = "";
+    this.readoptErrorObj = null;
+    this.readoptDoneCount = 0;
+    this.readoptTotalCount = 0;
+    this.readoptCancelled = false;
     this._anchorPreviewLayer = null;
+    this._boundDocClickClosePop = null;
+    this._boundWinResizeClosePop = null;
 
     // Manual sentence-fix mode & persisted per-page fixes
     this.fixSelectionMode = false;
@@ -2522,16 +3060,18 @@ class LectorReaderController {
   loadSidebarMode() {
     try {
       const saved = Zotero.Prefs.get(SIDEBAR_MODE_PREF_KEY, true);
-      if (saved === "ask" || saved === "annotations" || saved === "glossary" || saved === "settings") return saved;
+      if (saved === "settings") return "providers";
+      if (["ask", "annotations", "glossary", "providers", "models", "about"].includes(saved)) return saved;
     } catch (_) {}
     return "ask";
   }
 
   saveSidebarMode(mode) {
-    if (mode !== "ask" && mode !== "annotations" && mode !== "glossary" && mode !== "settings") return;
-    this.sidebarMode = mode;
+    const normalized = mode === "settings" ? "providers" : mode;
+    if (!["ask", "annotations", "glossary", "providers", "models", "about"].includes(normalized)) return;
+    this.sidebarMode = normalized;
     try {
-      Zotero.Prefs.set(SIDEBAR_MODE_PREF_KEY, mode, true);
+      Zotero.Prefs.set(SIDEBAR_MODE_PREF_KEY, normalized, true);
     } catch (_) {}
   }
 
@@ -2563,78 +3103,89 @@ class LectorReaderController {
     return DEFAULT_ASK_MODELS[0].id;
   }
 
+  loadAskEffort() {
+    try {
+      const cfg = loadBackendConfig();
+      const eff = resolveEffectiveSceneEffort(cfg, "ask");
+      if (eff && THINKING_EFFORT_META[eff]) return eff;
+      const saved = Zotero.Prefs.get(ASK_EFFORT_PREF_KEY, true);
+      if (saved && THINKING_EFFORT_META[saved]) return saved;
+    } catch (_) {}
+    return "medium";
+  }
+
+  syncCatalogFromConfig(cfg = null) {
+    const c = cfg || loadBackendConfig();
+    const catalog = getUnifiedModelCatalog(c, false);
+    this.availableModels = catalog;
+    const effAskKey = resolveEffectiveSceneModelKey(c, "ask");
+    if (effAskKey && catalog.some((m) => m.id === effAskKey)) {
+      this.selectedAskModel = effAskKey;
+    } else if (catalog.length > 0) {
+      this.selectedAskModel = catalog[0].id;
+    } else {
+      this.selectedAskModel = "";
+    }
+    this.selectedAskEffort = resolveEffectiveSceneEffort(c, "ask");
+    return catalog;
+  }
+
   saveAskModel(modelId) {
     if (!modelId) return;
     this.selectedAskModel = modelId;
     try {
+      const cfg = loadBackendConfig();
+      cfg.defaults.askModel = modelId;
+      saveBackendConfig(cfg);
       Zotero.Prefs.set(ASK_MODEL_PREF_KEY, modelId, true);
     } catch (_) {}
-    const meta = this.getSelectedAskModelMeta();
-    if (meta && Array.isArray(meta.efforts) && meta.efforts.length > 0) {
-      if (!meta.efforts.includes(this.selectedAskEffort)) {
-        this.saveAskEffort(meta.defaultEffort || meta.efforts[0]);
-      }
-    }
-  }
-
-  loadAskEffort() {
-    try {
-      const saved = Zotero.Prefs.get(ASK_EFFORT_PREF_KEY, true);
-      if (saved && THINKING_EFFORT_META[saved]) return saved;
-      const legacy = Zotero.Prefs.get(ASK_MODEL_PREF_KEY, true);
-      if (legacy && typeof legacy === "string") {
-        for (const suf of ["xhigh", "high", "medium", "low"]) {
-          if (legacy.endsWith(`-${suf}`)) return suf;
-        }
-      }
-    } catch (_) {}
-    return "low";
   }
 
   saveAskEffort(effort) {
     if (!effort || !THINKING_EFFORT_META[effort]) return;
     this.selectedAskEffort = effort;
     try {
+      const cfg = loadBackendConfig();
+      cfg.defaults.askEffort = effort;
+      saveBackendConfig(cfg);
       Zotero.Prefs.set(ASK_EFFORT_PREF_KEY, effort, true);
     } catch (_) {}
   }
 
   getSelectedAskModelMeta() {
-    return this.availableModels.find((m) => m.id === this.selectedAskModel) || this.availableModels[0] || DEFAULT_ASK_MODELS[0];
+    const cfg = loadBackendConfig();
+    const effKey = resolveEffectiveSceneModelKey(cfg, "ask");
+    return (
+      this.availableModels.find((m) => m.id === effKey) ||
+      this.availableModels.find((m) => m.id === this.selectedAskModel) ||
+      this.availableModels[0] ||
+      null
+    );
   }
 
   getEffectiveAskEffort() {
-    const meta = this.getSelectedAskModelMeta();
-    const efforts = Array.isArray(meta?.efforts) ? meta.efforts : [];
-    if (!efforts.length) return "off";
-    if (efforts.includes(this.selectedAskEffort)) return this.selectedAskEffort;
-    return meta.defaultEffort && efforts.includes(meta.defaultEffort) ? meta.defaultEffort : efforts[0];
+    const cfg = loadBackendConfig();
+    return resolveEffectiveSceneEffort(cfg, "ask");
   }
 
   async loadAvailableModels(forceCLIProbe = false) {
-    if (this.modelsLoaded && !forceCLIProbe) return;
+    if (this.modelsLoaded && !forceCLIProbe) {
+      this.syncCatalogFromConfig();
+      return;
+    }
     try {
       const cfg = loadBackendConfig();
       await Promise.all([
         detectCLIBinary("agy", cfg.cliSources?.agy?.binaryPath || "", forceCLIProbe),
         detectCLIBinary("codex", cfg.cliSources?.codex?.binaryPath || "", forceCLIProbe)
       ]);
-      const catalog = getUnifiedModelCatalog(cfg, false);
-      this.availableModels = catalog;
-
-      if (catalog.length > 0) {
-        if (!catalog.some((m) => m.id === this.selectedAskModel)) {
-          this.selectedAskModel = catalog[0].id;
-        }
-        const activeMeta = this.getSelectedAskModelMeta();
-        if (activeMeta?.efforts?.length && !activeMeta.efforts.includes(this.selectedAskEffort)) {
-          this.selectedAskEffort = activeMeta.defaultEffort || activeMeta.efforts[0];
-        }
-      }
-
+      this.syncCatalogFromConfig(cfg);
       this.modelsLoaded = true;
-      if (this.askPanelEl && (this.sidebarMode === "ask" || this.sidebarMode === "settings")) {
+      if (this.askPanelEl) {
         this.renderAskPanelContent(false);
+      }
+      if (this.modalKind) {
+        this.renderLectorModal(false);
       }
     } catch (_) {}
   }
@@ -2911,6 +3462,7 @@ class LectorReaderController {
 
     this.glossaryLoading = true;
     this.glossaryStatusMsg = "";
+    this.glossaryErrorObj = null;
     if (this.askPanelEl && this.sidebarMode === "glossary") {
       this.renderAskPanelContent(false);
     }
@@ -2921,15 +3473,18 @@ class LectorReaderController {
         title: this.paperTitle,
         openingExcerpt: excerpt,
         pageCount,
-        refreshGlossary: !!forceRefresh
+        refreshGlossary: !!forceRefresh,
+        strictGlossaryError: true
       });
       this.glossary = res.glossary || "";
       if (res.pageCount) this.totalPages = res.pageCount;
+      this.glossaryErrorObj = null;
       if (forceRefresh) {
-        this.glossaryStatusMsg = "已重新提取术语表";
+        this.glossaryStatusMsg = "已更新术语表";
       }
     } catch (err) {
-      this.glossaryStatusMsg = `提取失败：${err.message || "未知错误"}`;
+      this.glossaryErrorObj = classifyLLMError(err);
+      this.glossaryStatusMsg = "";
     } finally {
       this.glossaryLoading = false;
       if (this.askPanelEl && this.sidebarMode === "glossary") {
@@ -2970,6 +3525,8 @@ class LectorReaderController {
     if (!attachment || this.readoptBusyMsg) return;
 
     this.readoptStatusMsg = "";
+    this.readoptErrorObj = null;
+    this.readoptCancelled = false;
     await this.loadPaperAnnotationIndex(true);
     const scan = this.scanCurrentPaperTextAnnotations();
     if (scan.total === 0) {
@@ -2978,44 +3535,24 @@ class LectorReaderController {
       return;
     }
 
-    const targets = [];
+    const indexedTargets = [];
     const newIndexRecords = [];
 
     for (const entry of scan.indexed) {
       const mergedTags = this.mergeTagsWithCategory(entry.tagNames, entry.category, []);
-      targets.push({ item: entry.item, key: entry.key, category: entry.category, tags: mergedTags });
+      indexedTargets.push({ item: entry.item, key: entry.key, category: entry.category, tags: mergedTags });
       if (!entry.fromIndex) {
         newIndexRecords.push({ key: entry.key, category: entry.category, tags: mergedTags, source: "tag_inferred" });
       }
     }
 
     let newlyIndexedCount = 0;
+    let updatedCount = 0;
+    const totalUnmanaged = includeUnmanaged ? scan.unmanaged.length : 0;
+    this.readoptDoneCount = 0;
+    this.readoptTotalCount = totalUnmanaged;
+
     try {
-      if (includeUnmanaged && scan.unmanaged.length > 0) {
-        this.readoptBusyMsg = `正在识别 ${scan.unmanaged.length} 条手动注释`;
-        if (this.askPanelEl) this.renderAskPanelContent(false);
-
-        const res = await daemonRequest("/api/annotations/classify", "POST", {
-          pdfPath: this.pdfPath || "",
-          title: this.paperTitle || "",
-          items: scan.unmanaged.map((u) => ({ key: u.key, text: u.text, comment: u.comment }))
-        });
-        const byKey = new Map();
-        for (const r of res?.results || []) {
-          if (r.key && r.category) byKey.set(r.key, r);
-        }
-
-        for (const u of scan.unmanaged) {
-          const hit = byKey.get(u.key);
-          const cat = hit?.category || "insight";
-          const extra = Array.isArray(hit?.tags) ? hit.tags : [];
-          const mergedTags = this.mergeTagsWithCategory(u.tagNames, cat, extra);
-          targets.push({ item: u.item, key: u.key, category: cat, tags: mergedTags });
-          this.annotationIndexMap.set(u.key, { category: cat, tags: mergedTags, source: "manual_indexed" });
-          newlyIndexedCount++;
-        }
-      }
-
       if (newIndexRecords.length > 0 && this.pdfPath) {
         for (const r of newIndexRecords) {
           this.annotationIndexMap.set(r.key, { category: r.category, tags: r.tags, source: r.source });
@@ -3026,11 +3563,8 @@ class LectorReaderController {
         }).catch(() => {});
       }
 
-      this.readoptBusyMsg = `正在同步 ${targets.length} 条注释样式`;
-      if (this.askPanelEl) this.renderAskPanelContent(false);
-
-      let updatedCount = 0;
-      for (const t of targets) {
+      // Apply current template style to already-indexed annotations first
+      for (const t of indexedTargets) {
         const style = this.getStyleForCategory(t.category);
         const json = Zotero.Annotations.toJSONSync(t.item);
         json.type = style.type;
@@ -3040,12 +3574,57 @@ class LectorReaderController {
         updatedCount++;
       }
 
-      this.readoptStatusMsg =
-        newlyIndexedCount > 0
-          ? `已更新 ${updatedCount} 条注释，其中新纳管 ${newlyIndexedCount} 条手动注释`
-          : `已按当前样式更新 ${updatedCount} 条注释`;
+      // Classify unmanaged annotations in resumable batches of 8, persisting each batch immediately
+      if (includeUnmanaged && scan.unmanaged.length > 0) {
+        const batchSize = 8;
+        for (let offset = 0; offset < scan.unmanaged.length; offset += batchSize) {
+          if (this.readoptCancelled) break;
+          const slice = scan.unmanaged.slice(offset, offset + batchSize);
+          this.readoptBusyMsg = `正在归类旧注释 (${this.readoptDoneCount}/${totalUnmanaged})`;
+          if (this.askPanelEl) this.renderAskPanelContent(false);
+
+          const res = await daemonRequest("/api/annotations/classify", "POST", {
+            pdfPath: this.pdfPath || "",
+            title: this.paperTitle || "",
+            items: slice.map((u) => ({ key: u.key, text: u.text, comment: u.comment }))
+          });
+          const byKey = new Map();
+          for (const r of res?.results || []) {
+            if (r.key && r.category) byKey.set(r.key, r);
+          }
+
+          for (const u of slice) {
+            const hit = byKey.get(u.key);
+            const cat = hit?.category || "insight";
+            const extra = Array.isArray(hit?.tags) ? hit.tags : [];
+            const mergedTags = this.mergeTagsWithCategory(u.tagNames, cat, extra);
+            const style = this.getStyleForCategory(cat);
+            const json = Zotero.Annotations.toJSONSync(u.item);
+            json.type = style.type;
+            json.color = style.color;
+            json.tags = mergedTags.map((name) => ({ name }));
+            await Zotero.Annotations.saveFromJSON(attachment, json);
+
+            this.annotationIndexMap.set(u.key, { category: cat, tags: mergedTags, source: "manual_indexed" });
+            newlyIndexedCount++;
+            updatedCount++;
+            this.readoptDoneCount++;
+          }
+        }
+      }
+
+      if (this.readoptCancelled) {
+        this.readoptStatusMsg = `已停止归类（已保留 ${this.readoptDoneCount}/${totalUnmanaged}）`;
+      } else {
+        this.readoptErrorObj = null;
+        this.readoptStatusMsg =
+          newlyIndexedCount > 0
+            ? `已更新 ${updatedCount} 条注释，其中新纳管 ${newlyIndexedCount} 条`
+            : `已按当前样式更新 ${updatedCount} 条注释`;
+      }
     } catch (err) {
-      this.readoptStatusMsg = `采纳失败：${err.message || "未知错误"}`;
+      this.readoptErrorObj = classifyLLMError(err);
+      this.readoptStatusMsg = "";
     } finally {
       this.readoptBusyMsg = "";
       if (this.askPanelEl) this.renderAskPanelContent(false);
@@ -3266,8 +3845,17 @@ class LectorReaderController {
   }
 
   handleKeyEvent(ev) {
+    if (ev.key === "Escape" && (this.activePop || this.modalKind)) {
+      ev.preventDefault();
+      ev.stopPropagation();
+      if (this.activePop) this.closeLectorPopover();
+      else if (this.modalKind) this.closeLectorModal();
+      return;
+    }
+
     const tag = (ev.target?.tagName || "").toUpperCase();
     if (tag === "INPUT" || tag === "TEXTAREA" || ev.target?.isContentEditable) return;
+    if (this.modalKind) return;
 
     if (ev.altKey && !ev.metaKey && !ev.ctrlKey && (ev.key === "l" || ev.key === "L" || ev.code === "KeyL")) {
       ev.preventDefault();
@@ -3308,7 +3896,11 @@ class LectorReaderController {
     } else if (ev.key === "Escape") {
       ev.preventDefault();
       ev.stopPropagation();
-      if (this.fixSelectionMode) {
+      if (this.activePop) {
+        this.closeLectorPopover();
+      } else if (this.modalKind) {
+        this.closeLectorModal();
+      } else if (this.fixSelectionMode) {
         this.exitFixSelectionMode();
       } else if (this.askPanelEl) {
         this.closeAskPanel();
@@ -3631,11 +4223,27 @@ class LectorReaderController {
     this.renderTranslationOutput();
   }
 
-  // MARK: - Minimalist Styles
+  // MARK: - Minimalist Styles + Static Tailwind v4 Stylesheet Injection
+
+  ensureTailwindStyleInjected() {
+    const rDoc = this.readerDoc;
+    if (!rDoc || !rDoc.head) return;
+    let twEl = rDoc.getElementById("lector-tw-styles");
+    if (!twEl) {
+      twEl = rDoc.createElement("style");
+      twEl.id = "lector-tw-styles";
+      rDoc.head.appendChild(twEl);
+    }
+    if (LECTOR_TW_CSS && twEl.textContent !== LECTOR_TW_CSS) {
+      twEl.textContent = LECTOR_TW_CSS;
+    }
+  }
 
   injectUIStyles() {
     const rDoc = this.readerDoc;
-    if (!rDoc || rDoc.getElementById("lector-ui-styles")) return;
+    if (!rDoc || !rDoc.head) return;
+    this.ensureTailwindStyleInjected();
+    if (rDoc.getElementById("lector-ui-styles")) return;
     const style = rDoc.createElement("style");
     style.id = "lector-ui-styles";
     style.textContent = `
@@ -3688,26 +4296,11 @@ class LectorReaderController {
         background-size: 200% 100%;
         animation: lector-shimmer 1.35s ease-in-out infinite;
       }
-      .lector-dots-row {
-        display: inline-flex;
-        align-items: center;
-        gap: 4px;
-        height: 14px;
-      }
-      .lector-dot {
-        width: 5px;
-        height: 5px;
-        border-radius: 50%;
-        background: #2563EB;
-        animation: lector-dot-pulse 1.2s ease-in-out infinite;
-      }
-      .lector-dot:nth-child(2) { animation-delay: 0.18s; }
-      .lector-dot:nth-child(3) { animation-delay: 0.36s; }
       .lector-spinner {
         display: inline-block;
         width: 12px;
         height: 12px;
-        border: 1.8px solid rgba(255, 255, 255, 0.32);
+        border: 1.8px solid rgba(148, 163, 184, 0.32);
         border-top-color: currentColor;
         border-radius: 50%;
         vertical-align: -2px;
@@ -3751,110 +4344,40 @@ class LectorReaderController {
         max-width: calc(100vw - 44px);
         border-radius: 12px;
       }
-      @media (prefers-color-scheme: dark) {
-        #lector-floating-card, #lector-drawer, #lector-jump-menu {
-          background: rgba(28, 30, 36, 0.97) !important;
-          color: #F3F4F6 !important;
-          border-color: rgba(255, 255, 255, 0.16) !important;
-        }
-        #lector-ask-panel {
-          background-color: var(--material-sidepane, #1E2026) !important;
-          color: var(--fill-primary, #F3F4F6) !important;
-          border-left: var(--material-panedivider, 1px solid rgba(255, 255, 255, 0.14)) !important;
-        }
-        .lector-nav-rail {
-          background: rgba(255, 255, 255, 0.028) !important;
-          border-right-color: rgba(255, 255, 255, 0.10) !important;
-        }
-        .lector-nav-btn { color: #9CA3AF !important; }
-        .lector-nav-btn:hover { background: rgba(255, 255, 255, 0.07) !important; color: #F3F4F6 !important; }
-        .lector-nav-btn.active { background: rgba(59, 130, 246, 0.22) !important; color: #93C5FD !important; }
-        .lector-ann-filter-pill { background: rgba(255, 255, 255, 0.06) !important; border-color: rgba(255, 255, 255, 0.11) !important; color: #D1D5DB !important; }
-        .lector-ann-filter-pill.active { background: rgba(59, 130, 246, 0.22) !important; border-color: rgba(96, 165, 250, 0.50) !important; color: #93C5FD !important; }
-        .lector-ann-banner { background: rgba(59, 130, 246, 0.12) !important; border-color: rgba(96, 165, 250, 0.24) !important; }
-        .lector-ann-list-item { border-bottom-color: rgba(255, 255, 255, 0.09) !important; }
-        .lector-ann-page-btn { background: rgba(255, 255, 255, 0.08) !important; color: #D1D5DB !important; }
-        .lector-ann-page-btn:hover { background: rgba(59, 130, 246, 0.22) !important; color: #93C5FD !important; }
-        .lector-ann-comment { color: #E5E7EB !important; }
-        .lector-glossary-domain { background: rgba(255, 255, 255, 0.04) !important; border-color: rgba(255, 255, 255, 0.10) !important; }
-        .lector-glossary-row { border-bottom-color: rgba(255, 255, 255, 0.08) !important; }
-        .lector-glossary-term { color: #F9FAFB !important; }
-        .lector-glossary-meaning { color: #D1D5DB !important; }
-        .lector-glossary-editor { background: #16181E !important; color: #F9FAFB !important; border-color: rgba(255, 255, 255, 0.15) !important; }
-        .lector-field-input { background: #16181E !important; color: #F9FAFB !important; border-color: rgba(255, 255, 255, 0.16) !important; }
-        .lector-field-input:focus { border-color: rgba(96, 165, 250, 0.6) !important; }
-        .lector-skeleton-bar {
-          background: linear-gradient(90deg, rgba(255, 255, 255, 0.08) 25%, rgba(255, 255, 255, 0.18) 50%, rgba(255, 255, 255, 0.08) 75%) !important;
-          background-size: 200% 100% !important;
-        }
-        .lector-shimmer-text {
-          background: linear-gradient(90deg, #9CA3AF 20%, #F9FAFB 50%, #9CA3AF 80%) !important;
-          background-size: 200% 100% !important;
-          -webkit-background-clip: text !important;
-          background-clip: text !important;
-          color: transparent !important;
-        }
-        .lector-dot, .lector-loading-dot { background: #60A5FA !important; }
-        .lector-ask-tabs { background: rgba(255, 255, 255, 0.07) !important; }
-        .lector-ask-tab.active { background: rgba(59, 130, 246, 0.24) !important; color: #93C5FD !important; }
-        .lector-qa-group-card { background: rgba(255, 255, 255, 0.04) !important; border-color: rgba(255, 255, 255, 0.10) !important; }
-        .lector-qa-group-card:hover { border-color: rgba(96, 165, 250, 0.45) !important; background: rgba(59, 130, 246, 0.09) !important; }
-        .lector-qa-group-card.current { border-color: rgba(96, 165, 250, 0.55) !important; }
-        .lector-muted { color: #9CA3AF !important; }
-        .lector-input { background: rgba(255,255,255,0.08) !important; color: #F9FAFB !important; border-color: rgba(255,255,255,0.18) !important; }
-        .lector-btn { background: rgba(255,255,255,0.09) !important; color: #F3F4F6 !important; }
-        .lector-pos-pill { background: rgba(255,255,255,0.07) !important; color: #F3F4F6 !important; }
-        .lector-jump-item:hover { background: rgba(255,255,255,0.08) !important; }
-        .lector-sub-toolbar-inner {
-          background: rgba(34, 37, 45, 0.96) !important;
-          border-color: rgba(255, 255, 255, 0.16) !important;
-          box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45) !important;
-        }
-        .lector-ask-context { background: rgba(255,255,255,0.035) !important; border-color: rgba(255,255,255,0.10) !important; }
-        .lector-ask-loc-tag { background: rgba(59, 130, 246, 0.20) !important; color: #93C5FD !important; }
-        .lector-ask-sentence { color: #F3F4F6 !important; }
-        .lector-ask-user-msg { background: rgba(59, 130, 246, 0.22) !important; color: #E0F2FE !important; }
-        .lector-ask-ai-prose { color: #F3F4F6 !important; }
-        .lector-ask-ann-section { border-top-color: rgba(255, 255, 255, 0.13) !important; }
-        .lector-ask-ann-title { color: #FDE68A !important; }
-        .lector-cat-trigger:hover { background: rgba(255, 255, 255, 0.08) !important; }
-        .lector-cat-menu { background: #232630 !important; border-color: rgba(255, 255, 255, 0.16) !important; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.48) !important; }
-        .lector-cat-opt:hover { background: rgba(255, 255, 255, 0.08) !important; }
-        .lector-cat-opt.selected { background: rgba(59, 130, 246, 0.22) !important; }
-        .lector-tag-chip { background: rgba(255, 255, 255, 0.08) !important; color: #D1D5DB !important; border-color: rgba(255, 255, 255, 0.12) !important; }
-        .lector-style-block { background: rgba(255, 255, 255, 0.04) !important; border-color: rgba(255, 255, 255, 0.10) !important; }
-        .lector-tpl-btn { background: rgba(255, 255, 255, 0.06) !important; border-color: rgba(255, 255, 255, 0.12) !important; color: #E5E7EB !important; }
-        .lector-tpl-btn.active { background: rgba(59, 130, 246, 0.22) !important; border-color: rgba(96, 165, 250, 0.55) !important; color: #93C5FD !important; }
-        .lector-ask-anchor-pill { background: rgba(250, 204, 21, 0.16) !important; color: #FDE68A !important; }
-        .lector-ask-ann-input:hover { background: rgba(255, 255, 255, 0.05) !important; }
-        .lector-ask-ann-input:focus { background: rgba(255, 255, 255, 0.07) !important; border-color: rgba(96, 165, 250, 0.55) !important; }
-        .lector-ask-composer { background: #16181E !important; border-color: rgba(255, 255, 255, 0.16) !important; }
-        .lector-ask-composer:focus-within { border-color: rgba(96, 165, 250, 0.58) !important; box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.16) !important; }
-        .lector-ask-textarea { color: #F9FAFB !important; }
-        .lector-model-btn { color: #D1D5DB !important; }
-        .lector-model-btn:hover { background: rgba(255, 255, 255, 0.08) !important; color: #F9FAFB !important; }
-        .lector-picker-pill { background: rgba(255, 255, 255, 0.07) !important; border-color: rgba(255, 255, 255, 0.11) !important; color: #E5E7EB !important; }
-        .lector-picker-pill:hover { background: rgba(255, 255, 255, 0.12) !important; border-color: rgba(255, 255, 255, 0.20) !important; color: #FFFFFF !important; }
-        .lector-picker-pill.open { background: rgba(59, 130, 246, 0.18) !important; border-color: rgba(96, 165, 250, 0.45) !important; color: #93C5FD !important; }
-        .lector-picker-pill.effort-strong { background: rgba(59, 130, 246, 0.15) !important; border-color: rgba(96, 165, 250, 0.34) !important; color: #93C5FD !important; }
-        .lector-popover-menu { background: rgba(31, 34, 43, 0.98) !important; border-color: rgba(255, 255, 255, 0.15) !important; box-shadow: 0 14px 36px rgba(0, 0, 0, 0.56), 0 2px 8px rgba(0, 0, 0, 0.32) !important; }
-        .lector-popover-group-title { color: #9CA3AF !important; }
-        .lector-popover-opt { color: #E5E7EB !important; }
-        .lector-popover-opt:hover { background: rgba(255, 255, 255, 0.08) !important; }
-        .lector-popover-opt.selected { background: rgba(59, 130, 246, 0.16) !important; color: #FFFFFF !important; }
-        .lector-popover-tag { background: rgba(255, 255, 255, 0.08) !important; color: #9CA3AF !important; }
-        .lector-popover-divider { background: rgba(255, 255, 255, 0.10) !important; }
-        .lector-popover-footer-btn { color: #9CA3AF !important; }
-        .lector-popover-footer-btn:hover { background: rgba(255, 255, 255, 0.07) !important; color: #F3F4F6 !important; }
-        .lector-model-catalog-list { background: rgba(0, 0, 0, 0.22) !important; border-color: rgba(255, 255, 255, 0.11) !important; }
-        .lector-model-catalog-row:hover { background: rgba(255, 255, 255, 0.07) !important; }
-        .lector-model-catalog-row.checked { background: rgba(59, 130, 246, 0.14) !important; }
-        .lector-select-input { background: #16181E !important; color: #F9FAFB !important; border-color: rgba(255, 255, 255, 0.16) !important; }
-        .lector-policy-note { background: rgba(255, 255, 255, 0.045) !important; border-color: rgba(255, 255, 255, 0.10) !important; color: #9CA3AF !important; }
-        .lector-send-circle { background: #F9FAFB !important; color: #111827 !important; }
-        .lector-send-circle:disabled { background: rgba(255, 255, 255, 0.14) !important; color: rgba(255, 255, 255, 0.35) !important; }
-        .lector-ask-chip { background: rgba(255,255,255,0.07) !important; color: #D1D5DB !important; border-color: rgba(255,255,255,0.12) !important; }
-        .lector-ask-chip:hover { background: rgba(59, 130, 246, 0.2) !important; color: #93C5FD !important; }
+      #lector-ask-panel {
+        position: fixed;
+        top: 41px;
+        right: 0;
+        bottom: 0;
+        width: var(--lector-ask-width, 420px);
+        display: flex;
+        flex-direction: row;
+        background-color: var(--lector-bg);
+        color: var(--lector-text);
+        border-left: 1px solid var(--lector-hairline);
+        z-index: 25;
+        font-size: 13px;
+        line-height: 1.5;
+        box-sizing: border-box;
+      }
+      .lector-ask-resizer {
+        position: absolute;
+        left: -3px;
+        top: 0;
+        bottom: 0;
+        width: 6px;
+        cursor: ew-resize;
+        z-index: 30;
+      }
+      .lector-ask-resizer:hover::after,
+      .lector-ask-resizer.resizing::after {
+        content: "";
+        position: absolute;
+        left: 2px;
+        top: 0;
+        bottom: 0;
+        width: 2px;
+        background: rgba(37, 99, 235, 0.55);
       }
       .lector-progress-track {
         width: 100%;
@@ -3876,9 +4399,7 @@ class LectorReaderController {
         border-bottom: 1px solid rgba(128, 128, 128, 0.12);
         user-select: none;
       }
-      #lector-floating-card.lector-compact-bar .lector-topbar {
-        border-bottom: none;
-      }
+      #lector-floating-card.lector-compact-bar .lector-topbar { border-bottom: none; }
       .lector-btn {
         border: none;
         background: rgba(128, 128, 128, 0.11);
@@ -3935,484 +4456,22 @@ class LectorReaderController {
         box-shadow: 0 4px 12px rgba(15, 23, 42, 0.14);
         backdrop-filter: blur(10px);
       }
-      #lector-ask-panel {
-        position: fixed;
-        top: 41px;
-        right: 0;
-        bottom: 0;
-        width: var(--lector-ask-width, 420px);
-        display: flex;
-        flex-direction: row;
-        background-color: var(--material-sidepane, #F6F7F9);
-        color: var(--fill-primary, #111827);
-        border-left: var(--material-panedivider, 1px solid rgba(17, 24, 39, 0.14));
-        z-index: 25;
-        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
-        font-size: 13px;
-        line-height: 1.6;
-        box-sizing: border-box;
-      }
-      .lector-nav-rail {
-        width: 52px;
-        flex-shrink: 0;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        gap: 6px;
-        padding: 10px 5px;
-        box-sizing: border-box;
-        background: rgba(15, 23, 42, 0.032);
-        border-right: 1px solid rgba(128, 128, 128, 0.14);
-        user-select: none;
-      }
-      .lector-nav-btn {
-        position: relative;
-        width: 42px;
-        min-height: 44px;
-        padding: 6px 2px 5px;
-        border: none;
-        border-radius: 9px;
-        background: transparent;
-        color: #6B7280;
-        display: flex;
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        gap: 3px;
-        cursor: pointer;
-        transition: background 0.14s ease, color 0.14s ease;
-      }
-      .lector-nav-dot {
-        position: absolute;
-        top: 6px;
-        right: 7px;
-        width: 6px;
-        height: 6px;
-        border-radius: 999px;
-        background: #2563EB;
-      }
-      .lector-nav-btn:hover {
-        background: rgba(15, 23, 42, 0.06);
-        color: #111827;
-      }
-      .lector-nav-btn.active {
-        background: rgba(37, 99, 235, 0.12);
-        color: #2563EB;
-      }
-      .lector-nav-label {
-        font-size: 10.5px;
-        font-weight: 500;
-        line-height: 1.15;
-        letter-spacing: 0.01em;
-      }
-      .lector-nav-btn.active .lector-nav-label {
-        font-weight: 600;
-      }
-      .lector-sidebar-main {
-        flex: 1;
-        min-width: 0;
-        display: flex;
-        flex-direction: column;
-        overflow: hidden;
-      }
-      .lector-header-title {
-        font-size: 13px;
-        font-weight: 600;
-        padding-left: 2px;
-      }
-      .lector-ann-list-wrap {
-        flex: 1;
-        overflow-y: auto;
-        padding: 12px 15px 16px;
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-      }
-      .lector-ann-filters {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 5px;
-      }
-      .lector-ann-filter-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        border: 1px solid rgba(15, 23, 42, 0.11);
-        background: rgba(15, 23, 42, 0.035);
-        color: #374151;
-        padding: 3px 9px;
-        border-radius: 999px;
-        font-size: 11.5px;
-        font-variant-numeric: tabular-nums;
-        cursor: pointer;
-        transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
-      }
-      .lector-ann-filter-pill.active {
-        background: rgba(37, 99, 235, 0.11);
-        border-color: rgba(37, 99, 235, 0.42);
-        color: #2563EB;
-        font-weight: 600;
-      }
-      .lector-ann-banner {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        padding: 8px 10px;
-        border-radius: 9px;
-        background: rgba(37, 99, 235, 0.07);
-        border: 1px solid rgba(37, 99, 235, 0.18);
-        font-size: 12px;
-      }
-      .lector-ann-list {
-        display: flex;
-        flex-direction: column;
-      }
-      .lector-ann-list-item {
-        padding: 11px 0;
-        border-bottom: 1px solid rgba(128, 128, 128, 0.14);
-        display: flex;
-        flex-direction: column;
-        gap: 7px;
-      }
-      .lector-ann-list-item:first-child { padding-top: 4px; }
-      .lector-ann-list-item:last-child { border-bottom: none; }
-      .lector-ann-item-head {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-      }
-      .lector-ann-page-btn {
-        border: none;
-        background: rgba(15, 23, 42, 0.06);
-        color: #4B5563;
-        padding: 2px 7px;
-        border-radius: 6px;
-        font-size: 11px;
-        font-variant-numeric: tabular-nums;
-        cursor: pointer;
-        flex-shrink: 0;
-        transition: background 0.12s ease, color 0.12s ease;
-      }
-      .lector-ann-page-btn:hover {
-        background: rgba(37, 99, 235, 0.12);
-        color: #2563EB;
-      }
-      .lector-ann-quote {
-        font-family: Georgia, "Times New Roman", "SF Pro Text", serif;
-        font-size: 13px;
-        line-height: 1.56;
-        padding: 3px 7px;
-        border-radius: 6px;
-        cursor: pointer;
-        word-break: break-word;
-        display: -webkit-box;
-        -webkit-line-clamp: 3;
-        -webkit-box-orient: vertical;
-        overflow: hidden;
-      }
-      .lector-ann-comment {
-        font-size: 13.5px;
-        line-height: 1.62;
-        color: #1F2937;
-        word-break: break-word;
-        white-space: pre-wrap;
-      }
-      .lector-glossary-view {
-        flex: 1;
-        overflow-y: auto;
-        padding: 14px 15px 18px;
-        display: flex;
-        flex-direction: column;
-        gap: 12px;
-      }
-      .lector-glossary-domain {
-        padding: 9px 11px;
-        border-radius: 9px;
-        background: rgba(15, 23, 42, 0.035);
-        border: 1px solid rgba(15, 23, 42, 0.09);
-        font-size: 12.5px;
-        line-height: 1.55;
-      }
-      .lector-glossary-list {
-        display: flex;
-        flex-direction: column;
-      }
-      .lector-glossary-row {
-        display: flex;
-        align-items: baseline;
-        justify-content: space-between;
-        gap: 12px;
-        padding: 9px 2px;
-        border-bottom: 1px solid rgba(128, 128, 128, 0.13);
-      }
-      .lector-glossary-row:last-child { border-bottom: none; }
-      .lector-glossary-term {
-        font-size: 13px;
-        font-weight: 600;
-        color: #111827;
-        word-break: break-word;
-      }
-      .lector-glossary-meaning {
-        font-size: 13px;
-        color: #4B5563;
-        text-align: right;
-        word-break: break-word;
-      }
-      .lector-glossary-editor {
-        flex: 1;
-        min-height: 280px;
-        width: 100%;
-        box-sizing: border-box;
-        padding: 11px 12px;
-        border-radius: 10px;
-        border: 1px solid rgba(15, 23, 42, 0.15);
-        background: #FFFFFF;
-        color: #111827;
-        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
-        font-size: 13.5px;
-        line-height: 1.7;
-        resize: none;
-        outline: none;
-      }
-      .lector-glossary-editor:focus {
-        border-color: rgba(37, 99, 235, 0.5);
-      }
-      .lector-nav-spacer {
-        margin-top: auto;
-      }
-      .lector-field-group {
-        display: flex;
-        flex-direction: column;
-        gap: 4px;
-      }
-      .lector-field-label {
-        font-size: 11.5px;
-        font-weight: 500;
-        opacity: 0.78;
-      }
-      .lector-field-input {
-        width: 100%;
-        box-sizing: border-box;
-        padding: 6px 9px;
-        border-radius: 7px;
-        border: 1px solid rgba(15, 23, 42, 0.16);
-        background: #FFFFFF;
-        color: #111827;
-        font-family: inherit;
-        font-size: 12.5px;
-        line-height: 1.4;
-        outline: none;
-      }
-      .lector-field-input:focus {
-        border-color: rgba(37, 99, 235, 0.55);
-      }
-      .lector-preset-row {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 5px;
-      }
-      .lector-ask-resizer {
-        position: absolute;
-        left: -3px;
-        top: 0;
-        bottom: 0;
-        width: 6px;
-        cursor: ew-resize;
-        z-index: 30;
-      }
-      .lector-ask-resizer:hover::after,
-      .lector-ask-resizer.resizing::after {
-        content: "";
-        position: absolute;
-        left: 2px;
-        top: 0;
-        bottom: 0;
-        width: 2px;
-        background: rgba(37, 99, 235, 0.55);
-      }
-      .lector-ask-header {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        height: 40px;
-        padding: 0 10px;
-        box-sizing: border-box;
-        border-bottom: 1px solid rgba(128, 128, 128, 0.14);
-        user-select: none;
-        flex-shrink: 0;
-      }
-      .lector-ask-tabs {
-        display: inline-flex;
-        align-items: center;
-        gap: 2px;
-        padding: 2px;
-        border-radius: 7px;
-        background: rgba(17, 24, 39, 0.06);
-      }
-      .lector-ask-tab {
-        border: none;
-        background: transparent;
-        color: inherit;
-        padding: 3px 9px;
-        border-radius: 5px;
-        font-size: 12px;
-        font-weight: 500;
-        cursor: pointer;
-        line-height: 1.3;
-        opacity: 0.72;
-        transition: background 0.12s ease, opacity 0.12s ease, color 0.12s ease;
-      }
-      .lector-ask-tab:hover { opacity: 1; }
-      .lector-ask-tab.active {
-        opacity: 1;
-        background: rgba(255, 255, 255, 0.92);
-        color: #2563EB;
-        font-weight: 600;
-        box-shadow: 0 1px 2px rgba(0, 0, 0, 0.08);
-      }
-      .lector-qa-group-card {
-        padding: 9px 11px;
-        border-radius: 9px;
-        background: rgba(255, 255, 255, 0.72);
-        border: 1px solid rgba(17, 24, 39, 0.10);
-        cursor: pointer;
-        transition: border-color 0.12s ease, background 0.12s ease;
-      }
-      .lector-qa-group-card:hover {
-        border-color: rgba(37, 99, 235, 0.42);
-        background: rgba(37, 99, 235, 0.04);
-      }
-      .lector-qa-group-card.current {
-        border-color: rgba(37, 99, 235, 0.55);
-      }
-      .lector-qa-group-meta {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        margin-bottom: 5px;
-        font-size: 11px;
-      }
-      .lector-qa-badge {
-        padding: 1px 6px;
-        border-radius: 999px;
-        background: rgba(5, 150, 105, 0.14);
-        color: #059669;
-        font-size: 10.5px;
-        font-weight: 500;
-      }
-      .lector-qa-group-sent {
-        font-size: 13px;
-        line-height: 1.5;
-        display: -webkit-box;
-        -webkit-line-clamp: 2;
-        -webkit-box-orient: vertical;
-        overflow: hidden;
-        margin-bottom: 5px;
-      }
-      .lector-qa-group-q {
-        font-size: 12px;
-        color: #6B7280;
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      .lector-ask-context {
-        padding: 11px 15px 12px;
-        background: rgba(15, 23, 42, 0.03);
-        border-bottom: 1px solid rgba(128, 128, 128, 0.14);
-        flex-shrink: 0;
-      }
-      .lector-ask-loc-row {
-        display: flex;
-        align-items: center;
-        margin-bottom: 7px;
-      }
-      .lector-ask-loc-tag {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        border: none;
-        padding: 2.5px 9px;
-        border-radius: 6px;
-        background: rgba(37, 99, 235, 0.10);
-        color: #1D4ED8;
-        font-size: 12px;
-        font-weight: 600;
-        font-variant-numeric: tabular-nums;
-        cursor: pointer;
-        transition: opacity 0.12s ease;
-      }
-      .lector-ask-loc-tag:hover { opacity: 0.82; }
-      .lector-ask-sentence {
-        font-family: Georgia, "Times New Roman", "SF Pro Text", serif;
-        font-size: 14px;
-        line-height: 1.62;
-        color: #111827;
-        word-break: break-word;
-      }
-      .lector-ask-messages {
-        flex: 1;
-        overflow-y: auto;
-        padding: 14px 15px;
-        display: flex;
-        flex-direction: column;
-        gap: 16px;
-      }
-      .lector-ask-chips {
-        display: flex;
-        flex-wrap: wrap;
-        gap: 7px;
-        padding: 2px 0;
-      }
-      .lector-ask-chip {
-        border: 1px solid rgba(17, 24, 39, 0.12);
-        background: rgba(17, 24, 39, 0.04);
-        color: #374151;
-        padding: 5px 11px;
-        border-radius: 999px;
-        font-size: 12.5px;
-        cursor: pointer;
-        transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease;
-      }
-      .lector-ask-chip:hover {
-        background: rgba(37, 99, 235, 0.10);
-        color: #2563EB;
-        border-color: rgba(37, 99, 235, 0.28);
-      }
-      .lector-ask-user-msg {
-        align-self: flex-end;
-        max-width: 88%;
-        padding: 8px 12px;
-        border-radius: 14px 14px 4px 14px;
-        background: rgba(37, 99, 235, 0.11);
-        color: #1E3A8A;
-        font-size: 14px;
-        line-height: 1.55;
-        word-break: break-word;
-      }
-      .lector-ask-turn-block {
-        display: flex;
-        flex-direction: column;
-        gap: 0;
-      }
       .lector-ask-ai-prose {
-        font-size: 14.5px;
-        line-height: 1.76;
+        font-size: 14px;
+        line-height: 1.72;
         line-break: strict;
         word-break: break-word;
-        color: #111827;
+        color: var(--lector-text);
       }
       .lector-ask-ai-prose p { margin: 0 0 10px 0; }
       .lector-ask-ai-prose p:last-child { margin-bottom: 0; }
       .lector-ask-ann-section {
-        margin-top: 14px;
-        padding-top: 12px;
-        border-top: 1px dashed rgba(128, 128, 128, 0.28);
+        margin-top: 12px;
+        padding-top: 10px;
+        border-top: 1px dashed var(--lector-border);
         display: flex;
         flex-direction: column;
-        gap: 10px;
+        gap: 8px;
       }
       .lector-ask-ann-top {
         display: flex;
@@ -4420,16 +4479,7 @@ class LectorReaderController {
         gap: 6px;
         margin: 0;
       }
-      .lector-ask-ann-dot {
-        width: 7px;
-        height: 7px;
-        border-radius: 50%;
-        background: #D97706;
-        flex-shrink: 0;
-      }
-      .lector-cat-wrap {
-        position: relative;
-      }
+      .lector-cat-wrap { position: relative; }
       .lector-cat-trigger {
         display: inline-flex;
         align-items: center;
@@ -4440,12 +4490,12 @@ class LectorReaderController {
         padding: 3px 6px;
         margin-left: -6px;
         border-radius: 7px;
-        font-size: 13px;
+        font-size: 12.5px;
         font-weight: 600;
         cursor: pointer;
         transition: background 0.12s ease;
       }
-      .lector-cat-trigger:hover { background: rgba(15, 23, 42, 0.06); }
+      .lector-cat-trigger:hover { background: var(--lector-bg-hover); }
       .lector-cat-swatch {
         display: inline-flex;
         align-items: center;
@@ -4461,12 +4511,13 @@ class LectorReaderController {
         position: absolute;
         top: calc(100% + 4px);
         left: 0;
-        width: 248px;
-        background: #FFFFFF;
-        border: 1px solid rgba(15, 23, 42, 0.15);
+        width: 242px;
+        background: var(--lector-bg-popover);
+        color: var(--lector-text);
+        border: 1px solid var(--lector-border);
         border-radius: 11px;
         padding: 5px;
-        box-shadow: 0 12px 28px rgba(15, 23, 42, 0.18);
+        box-shadow: var(--lector-shadow-popover);
         z-index: 70;
       }
       .lector-cat-opt {
@@ -4482,144 +4533,40 @@ class LectorReaderController {
         cursor: pointer;
         text-align: left;
       }
-      .lector-cat-opt:hover { background: rgba(15, 23, 42, 0.06); }
-      .lector-cat-opt.selected { background: rgba(37, 99, 235, 0.10); }
-      .lector-tag-row {
-        display: flex;
-        flex-wrap: wrap;
-        align-items: center;
-        gap: 5px;
-        margin: 0;
-      }
+      .lector-cat-opt:hover { background: var(--lector-bg-hover); }
+      .lector-cat-opt.selected { background: var(--lector-accent-soft); }
+      .lector-tag-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin: 0; }
       .lector-tag-chip {
         display: inline-flex;
         align-items: center;
         gap: 4px;
         padding: 2px 7px;
         border-radius: 999px;
-        background: rgba(15, 23, 42, 0.055);
-        border: 1px solid rgba(15, 23, 42, 0.09);
-        color: #4B5563;
+        background: var(--lector-bg-hover);
+        border: 1px solid var(--lector-hairline);
+        color: var(--lector-text-secondary);
         font-size: 11.5px;
         line-height: 1.4;
       }
-      .lector-tag-del {
-        border: none;
-        background: transparent;
-        color: inherit;
-        opacity: 0.55;
-        cursor: pointer;
-        padding: 0;
-        font-size: 11px;
-        line-height: 1;
-      }
+      .lector-tag-del { border: none; background: transparent; color: inherit; opacity: 0.6; cursor: pointer; padding: 0; font-size: 11px; line-height: 1; }
       .lector-tag-del:hover { opacity: 1; }
       .lector-tag-add-input {
         width: 82px;
         padding: 1.5px 6px;
         border-radius: 999px;
-        border: 1px solid rgba(37, 99, 235, 0.45);
-        background: transparent;
-        color: inherit;
+        border: 1px solid var(--lector-border-focus);
+        background: var(--lector-bg-control);
+        color: var(--lector-text);
         font-size: 11.5px;
         outline: none;
-      }
-      .lector-style-view {
-        flex: 1;
-        overflow-y: auto;
-        padding: 14px 15px;
-        display: flex;
-        flex-direction: column;
-        gap: 14px;
-      }
-      .lector-style-block {
-        padding: 12px;
-        border-radius: 11px;
-        background: rgba(255, 255, 255, 0.72);
-        border: 1px solid rgba(15, 23, 42, 0.09);
-        display: flex;
-        flex-direction: column;
-        gap: 10px;
-      }
-      .lector-style-heading {
-        font-size: 12.5px;
-        font-weight: 600;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-      }
-      .lector-tpl-grid {
-        display: grid;
-        grid-template-columns: repeat(3, 1fr);
-        gap: 6px;
-      }
-      .lector-tpl-btn {
-        border: 1px solid rgba(15, 23, 42, 0.12);
-        background: rgba(15, 23, 42, 0.03);
-        color: #111827;
-        padding: 7px 6px;
-        border-radius: 8px;
-        font-size: 12px;
-        font-weight: 500;
-        cursor: pointer;
-        text-align: center;
-        transition: all 0.12s ease;
-      }
-      .lector-tpl-btn.active {
-        background: rgba(37, 99, 235, 0.11);
-        border-color: rgba(37, 99, 235, 0.45);
-        color: #2563EB;
-        font-weight: 600;
-      }
-      .lector-cat-row {
-        display: flex;
-        flex-direction: column;
-        gap: 6px;
-        padding: 8px 0;
-        border-top: 1px solid rgba(128, 128, 128, 0.12);
-      }
-      .lector-cat-row:first-of-type { border-top: none; padding-top: 0; }
-      .lector-cat-row-top {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-      }
-      .lector-color-dots {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-      }
-      .lector-color-dot {
-        width: 17px;
-        height: 17px;
-        border-radius: 999px;
-        border: 2px solid transparent;
-        cursor: pointer;
-        padding: 0;
-        transition: transform 0.12s ease;
-      }
-      .lector-color-dot:hover { transform: scale(1.12); }
-      .lector-color-dot.active {
-        box-shadow: 0 0 0 2px #2563EB;
-        border-color: #FFFFFF;
-      }
-      .lector-ask-ann-title {
-        font-size: 13px;
-        font-weight: 600;
-        color: #92400E;
       }
       .lector-ask-anchor-pill {
         align-self: flex-start;
         max-width: 100%;
-        padding: 3px 9px;
+        padding: 3px 8px;
         margin: 0;
         border-radius: 6px;
-        background: rgba(250, 204, 21, 0.22);
-        color: #78350F;
-        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
-        font-size: 13.5px;
-        font-style: normal;
+        font-size: 13px;
         line-height: 1.5;
         word-break: break-word;
         cursor: default;
@@ -4635,362 +4582,23 @@ class LectorReaderController {
         border: 1px solid transparent;
         background: transparent;
         color: inherit;
-        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
-        font-size: 14px;
-        font-weight: 400;
-        line-height: 1.68;
+        font-size: 13.5px;
+        line-height: 1.65;
         white-space: pre-wrap;
         word-break: break-word;
         outline: none;
         transition: background 0.12s ease, border-color 0.12s ease;
       }
-      .lector-ask-ann-input:hover {
-        background: rgba(15, 23, 42, 0.04);
-      }
-      .lector-ask-ann-input:focus {
-        background: rgba(255, 255, 255, 0.72);
-        border-color: rgba(37, 99, 235, 0.45);
-      }
-      .lector-ask-ann-error {
-        font-size: 11.5px;
-        color: #DC2626;
-        margin: 0;
-      }
+      .lector-ask-ann-input:hover { background: var(--lector-bg-hover); }
+      .lector-ask-ann-input:focus { background: var(--lector-bg-control); border-color: var(--lector-border-focus); }
+      .lector-ask-ann-error { font-size: 11.5px; color: var(--lector-danger); margin: 0; }
       .lector-ask-btn-saved {
-        background: rgba(5, 150, 105, 0.16) !important;
-        color: #059669 !important;
+        background: rgba(16, 185, 129, 0.16) !important;
+        color: var(--lector-live) !important;
         font-weight: 600;
         cursor: default !important;
       }
-      .lector-ask-footer {
-        padding: 10px 12px 12px;
-        border-top: 1px solid rgba(128, 128, 128, 0.14);
-        flex-shrink: 0;
-      }
-      .lector-ask-composer {
-        display: flex;
-        flex-direction: column;
-        background: #FFFFFF;
-        border: 1px solid rgba(15, 23, 42, 0.16);
-        border-radius: 20px;
-        padding: 11px 13px 9px;
-        transition: border-color 0.15s ease, box-shadow 0.15s ease;
-      }
-      .lector-ask-composer:focus-within {
-        border-color: rgba(37, 99, 235, 0.48);
-        box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.10);
-      }
-      .lector-ask-textarea {
-        width: 100%;
-        border: none !important;
-        background: transparent !important;
-        resize: none;
-        min-height: 24px;
-        max-height: 140px;
-        padding: 0;
-        font-family: inherit;
-        font-size: 14px;
-        line-height: 1.55;
-        color: #111827;
-        outline: none;
-        box-sizing: border-box;
-        overflow-y: auto;
-      }
-      .lector-ask-composer-bar {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        margin-top: 8px;
-        gap: 6px;
-      }
-      .lector-composer-controls {
-        display: inline-flex;
-        align-items: center;
-        gap: 6px;
-        min-width: 0;
-        flex: 1;
-      }
-      .lector-picker-wrap {
-        position: relative;
-        min-width: 0;
-      }
-      .lector-picker-pill {
-        display: inline-flex;
-        align-items: center;
-        gap: 5px;
-        height: 27px;
-        max-width: 190px;
-        padding: 0 8px;
-        border-radius: 9px;
-        border: 1px solid rgba(15, 23, 42, 0.10);
-        background: rgba(15, 23, 42, 0.04);
-        color: #374151;
-        font-family: inherit;
-        font-size: 12px;
-        font-weight: 500;
-        cursor: pointer;
-        white-space: nowrap;
-        transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
-      }
-      .lector-picker-pill:hover {
-        background: rgba(15, 23, 42, 0.075);
-        border-color: rgba(15, 23, 42, 0.18);
-        color: #111827;
-      }
-      .lector-picker-pill.open {
-        background: rgba(37, 99, 235, 0.09);
-        border-color: rgba(37, 99, 235, 0.36);
-        color: #1D4ED8;
-      }
-      .lector-picker-pill.effort-strong {
-        background: rgba(37, 99, 235, 0.08);
-        border-color: rgba(37, 99, 235, 0.28);
-        color: #1D4ED8;
-      }
-      .lector-picker-text {
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-        min-width: 0;
-      }
-      .lector-popover-menu {
-        position: absolute;
-        bottom: calc(100% + 8px);
-        left: 0;
-        min-width: 248px;
-        max-width: 300px;
-        max-height: 310px;
-        overflow-y: auto;
-        background: rgba(255, 255, 255, 0.98);
-        backdrop-filter: blur(16px);
-        border: 1px solid rgba(15, 23, 42, 0.12);
-        border-radius: 13px;
-        padding: 6px;
-        box-shadow: 0 14px 36px rgba(15, 23, 42, 0.16), 0 2px 6px rgba(15, 23, 42, 0.06);
-        z-index: 80;
-        box-sizing: border-box;
-      }
-      .lector-popover-menu.effort-menu {
-        min-width: 196px;
-        max-width: 220px;
-      }
-      .lector-popover-group-title {
-        font-size: 10.5px;
-        font-weight: 600;
-        letter-spacing: 0.02em;
-        color: #6B7280;
-        padding: 6px 8px 3px;
-        user-select: none;
-      }
-      .lector-popover-group-title:first-child {
-        padding-top: 3px;
-      }
-      .lector-popover-opt {
-        width: 100%;
-        border: none;
-        background: transparent;
-        color: #1F2937;
-        padding: 7px 8px;
-        border-radius: 8px;
-        font-family: inherit;
-        font-size: 12.5px;
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        cursor: pointer;
-        text-align: left;
-        transition: background 0.1s ease;
-      }
-      .lector-popover-opt:hover {
-        background: rgba(15, 23, 42, 0.055);
-      }
-      .lector-popover-opt.selected {
-        background: rgba(37, 99, 235, 0.09);
-        color: #111827;
-        font-weight: 600;
-      }
-      .lector-popover-opt-main {
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        min-width: 0;
-        flex: 1;
-      }
-      .lector-popover-opt-name {
-        white-space: nowrap;
-        overflow: hidden;
-        text-overflow: ellipsis;
-      }
-      .lector-popover-tag {
-        flex-shrink: 0;
-        padding: 1px 5px;
-        border-radius: 5px;
-        background: rgba(15, 23, 42, 0.06);
-        color: #6B7280;
-        font-size: 10.5px;
-        font-weight: 500;
-      }
-      .lector-popover-check {
-        color: #2563EB;
-        flex-shrink: 0;
-        display: inline-flex;
-        align-items: center;
-      }
-      .lector-popover-divider {
-        height: 1px;
-        margin: 5px 4px;
-        background: rgba(15, 23, 42, 0.09);
-      }
-      .lector-popover-footer-btn {
-        width: 100%;
-        border: none;
-        background: transparent;
-        color: #4B5563;
-        padding: 6px 8px;
-        border-radius: 8px;
-        font-family: inherit;
-        font-size: 12px;
-        display: flex;
-        align-items: center;
-        gap: 6px;
-        cursor: pointer;
-        text-align: left;
-      }
-      .lector-popover-footer-btn:hover {
-        background: rgba(15, 23, 42, 0.055);
-        color: #111827;
-      }
-      .lector-provider-dot {
-        width: 6px;
-        height: 6px;
-        border-radius: 999px;
-        background: #10B981;
-        flex-shrink: 0;
-      }
-      .lector-input-with-btn {
-        display: flex;
-        align-items: center;
-        gap: 5px;
-      }
-      .lector-model-catalog-list {
-        max-height: 184px;
-        overflow-y: auto;
-        border-radius: 9px;
-        border: 1px solid rgba(15, 23, 42, 0.11);
-        background: rgba(15, 23, 42, 0.025);
-        padding: 4px;
-        display: flex;
-        flex-direction: column;
-        gap: 2px;
-      }
-      .lector-model-catalog-row {
-        display: flex;
-        align-items: center;
-        gap: 8px;
-        padding: 5px 7px;
-        border-radius: 6px;
-        border: none;
-        background: transparent;
-        color: inherit;
-        font-family: inherit;
-        font-size: 12px;
-        cursor: pointer;
-        text-align: left;
-        width: 100%;
-      }
-      .lector-model-catalog-row:hover {
-        background: rgba(15, 23, 42, 0.055);
-      }
-      .lector-model-catalog-row.checked {
-        background: rgba(37, 99, 235, 0.09);
-      }
-      .lector-check-box {
-        width: 14px;
-        height: 14px;
-        border-radius: 4px;
-        border: 1.5px solid rgba(128, 128, 128, 0.45);
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        flex-shrink: 0;
-        color: #FFFFFF;
-      }
-      .lector-check-box.checked {
-        background: #2563EB;
-        border-color: #2563EB;
-      }
-      .lector-select-input {
-        width: 100%;
-        box-sizing: border-box;
-        padding: 6px 9px;
-        border-radius: 7px;
-        border: 1px solid rgba(15, 23, 42, 0.16);
-        background: #FFFFFF;
-        color: #111827;
-        font-family: inherit;
-        font-size: 12.5px;
-        outline: none;
-      }
-      .lector-select-input:focus {
-        border-color: rgba(37, 99, 235, 0.55);
-      }
-      .lector-strat-grid {
-        display: grid;
-        grid-template-columns: repeat(4, 1fr);
-        gap: 5px;
-      }
-      .lector-policy-note {
-        padding: 8px 10px;
-        border-radius: 8px;
-        background: rgba(15, 23, 42, 0.035);
-        border: 1px solid rgba(15, 23, 42, 0.09);
-        font-size: 11.5px;
-        line-height: 1.5;
-        color: #4B5563;
-      }
-      .lector-toggle-row {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 8px;
-        font-size: 12.5px;
-      }
-      .lector-send-circle {
-        width: 30px;
-        height: 30px;
-        border-radius: 999px;
-        border: none;
-        background: #111827;
-        color: #FFFFFF;
-        display: inline-flex;
-        align-items: center;
-        justify-content: center;
-        cursor: pointer;
-        flex-shrink: 0;
-        transition: opacity 0.12s ease, transform 0.12s ease, background 0.12s ease;
-      }
-      .lector-send-circle:hover:not(:disabled) {
-        opacity: 0.88;
-        transform: translateY(-0.5px);
-      }
-      .lector-send-circle:disabled {
-        background: rgba(15, 23, 42, 0.12);
-        color: rgba(15, 23, 42, 0.35);
-        cursor: default;
-      }
-      .lector-row { display: flex; align-items: center; gap: 6px; margin-top: 8px; }
-      .lector-input {
-        flex: 1;
-        padding: 6px 10px;
-        border-radius: 8px;
-        border: 1px solid rgba(128, 128, 128, 0.25);
-        font-size: 12.5px;
-        outline: none;
-        background: #FFFFFF;
-        color: #111827;
-      }
-      .lector-muted { color: #6B7280; font-size: 11.5px; }
+      .lector-muted { color: var(--lector-text-muted); font-size: 11.5px; }
       #lector-jump-menu {
         position: fixed;
         bottom: 66px;
@@ -5049,22 +4657,32 @@ class LectorReaderController {
         cursor: pointer;
       }
       #lector-fix-banner button:hover { background: rgba(255, 255, 255, 0.34); }
-      #lector-drawer {
-        position: fixed;
-        top: 86px;
-        right: 16px;
-        width: 360px;
-        max-height: calc(100vh - 140px);
-        background: rgba(255, 255, 255, 0.98);
-        color: #111827;
-        border: 1px solid rgba(17, 24, 39, 0.14);
-        border-radius: 12px;
-        box-shadow: 0 14px 34px rgba(0,0,0,0.18);
-        z-index: 100000;
-        padding: 12px;
-        overflow-y: auto;
-        font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
-        font-size: 12.5px;
+      @media (prefers-color-scheme: dark) {
+        #lector-floating-card, #lector-jump-menu {
+          background: rgba(28, 30, 36, 0.97) !important;
+          color: #F3F4F6 !important;
+          border-color: rgba(255, 255, 255, 0.16) !important;
+        }
+        .lector-skeleton-bar {
+          background: linear-gradient(90deg, rgba(255, 255, 255, 0.08) 25%, rgba(255, 255, 255, 0.18) 50%, rgba(255, 255, 255, 0.08) 75%) !important;
+          background-size: 200% 100% !important;
+        }
+        .lector-shimmer-text {
+          background: linear-gradient(90deg, #9CA3AF 20%, #F9FAFB 50%, #9CA3AF 80%) !important;
+          background-size: 200% 100% !important;
+          -webkit-background-clip: text !important;
+          background-clip: text !important;
+          color: transparent !important;
+        }
+        .lector-loading-dot { background: #60A5FA !important; }
+        .lector-btn { background: rgba(255, 255, 255, 0.09); color: #F3F4F6; }
+        .lector-pos-pill { background: rgba(255, 255, 255, 0.07); color: #F3F4F6; }
+        .lector-jump-item:hover { background: rgba(255, 255, 255, 0.08); }
+        .lector-sub-toolbar-inner {
+          background: rgba(34, 37, 45, 0.96);
+          border-color: rgba(255, 255, 255, 0.16);
+          box-shadow: 0 4px 14px rgba(0, 0, 0, 0.45);
+        }
       }
     `;
     rDoc.head.appendChild(style);
@@ -5662,7 +5280,8 @@ class LectorReaderController {
     } catch (err) {
       if (this.activeSentenceText === targetSentence) {
         this.isLoadingCurrent = false;
-        this.currentErrorMsg = err.message;
+        this.currentErrorObj = classifyLLMError(err);
+        this.currentErrorMsg = this.currentErrorObj.message;
         this.renderTranslationOutput();
       }
     } finally {
@@ -6080,7 +5699,8 @@ class LectorReaderController {
     } catch (err) {
       if (this.activeSentenceText === sentence) {
         this.isLoadingCurrent = false;
-        this.currentErrorMsg = err.message;
+        this.currentErrorObj = classifyLLMError(err);
+        this.currentErrorMsg = this.currentErrorObj.message;
         this.renderTranslationOutput();
       }
     }
@@ -6089,6 +5709,7 @@ class LectorReaderController {
   applyChunkResult(result, sentenceObj) {
     this.isLoadingCurrent = false;
     this.currentErrorMsg = null;
+    this.currentErrorObj = null;
     this.activeEnChunks = result.enChunks || [];
     this.activeZhOrder = result.zhOrder || [];
     this.activePronounNote = result.pronounNote || null;
@@ -6421,23 +6042,96 @@ class LectorReaderController {
       return frag;
     }
 
-    if (this.currentErrorMsg) {
+    if (this.currentErrorObj || this.currentErrorMsg) {
+      const info = formatLectorErrorSummary(this.currentErrorObj || this.currentErrorMsg);
       const wrap = doc.createElement("div");
-      wrap.style.cssText = "display:flex;align-items:center;gap:8px;flex-wrap:wrap;color:#DC2626;font-size:12px;";
-      const msg = doc.createElement("span");
-      msg.textContent = this.currentErrorMsg;
-      wrap.appendChild(msg);
-      if (this.currentErrorMsg.includes("设置") || this.currentErrorMsg.includes("API Key")) {
-        const cfgBtn = doc.createElement("button");
-        cfgBtn.className = "lector-btn lector-btn-primary";
-        cfgBtn.style.cssText = "padding:2px 8px;font-size:11.5px;pointer-events:auto;";
-        cfgBtn.textContent = "打开设置";
-        cfgBtn.onclick = (ev) => {
-          ev.stopPropagation();
-          this.openAskPanel("settings");
-        };
-        wrap.appendChild(cfgBtn);
+      wrap.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;padding:2px 0;font-size:12.5px;";
+
+      const left = doc.createElement("div");
+      left.style.cssText = "display:inline-flex;align-items:center;gap:7px;min-width:0;opacity:0.88;";
+      if (!info.isUnconfigured) {
+        const dot = doc.createElement("span");
+        dot.style.cssText = "width:6px;height:6px;border-radius:999px;background:#EF4444;flex-shrink:0;";
+        left.appendChild(dot);
       }
+      const msg = doc.createElement("span");
+      msg.style.cssText = "overflow:hidden;text-overflow:ellipsis;";
+      msg.textContent = info.isUnconfigured ? "尚未配置翻译模型" : info.title;
+      left.appendChild(msg);
+
+      const actions = doc.createElement("div");
+      actions.style.cssText = "display:inline-flex;align-items:center;gap:4px;flex-shrink:0;";
+
+      const makeQuietBtn = (text, isAccent = false) => {
+        const b = doc.createElement("button");
+        b.style.cssText = `display:inline-flex;align-items:center;gap:3px;height:24px;padding:0 8px;border-radius:6px;border:none;background:transparent;color:${isAccent ? "#3B82F6" : "inherit"};font-size:12px;font-weight:500;cursor:pointer;pointer-events:auto;`;
+        b.onmouseenter = () => { b.style.background = "rgba(128,128,128,0.14)"; };
+        b.onmouseleave = () => { b.style.background = "transparent"; };
+        b.textContent = text;
+        return b;
+      };
+
+      if (info.isUnconfigured) {
+        const goBtn = makeQuietBtn("配置供应商", true);
+        goBtn.onclick = (ev) => {
+          ev.stopPropagation();
+          this.openAskPanel("providers");
+        };
+        actions.appendChild(goBtn);
+      } else {
+        if (info.isAuth) {
+          const cfgBtn = makeQuietBtn("去配置", true);
+          cfgBtn.onclick = (ev) => {
+            ev.stopPropagation();
+            this.openAskPanel("providers");
+            if (info.providerId) this.openProviderModal(info.providerId);
+          };
+          actions.appendChild(cfgBtn);
+        } else {
+          const retryBtn = makeQuietBtn("重试", false);
+          retryBtn.onclick = (ev) => {
+            ev.stopPropagation();
+            this.retranslateCurrent();
+          };
+          actions.appendChild(retryBtn);
+        }
+
+        const swBtn = makeQuietBtn("换模型 ▾", false);
+        swBtn.onclick = (ev) => {
+          ev.stopPropagation();
+          const cfg = loadBackendConfig();
+          const transKey = resolveEffectiveSceneModelKey(cfg, "translation");
+          this.openLectorPopover(
+            {
+              id: "tc-sw",
+              kind: "model",
+              align: "right",
+              placement: "top",
+              current: transKey,
+              withEffort: true,
+              effortValue: resolveEffectiveSceneEffort(cfg, "translation"),
+              onEffort: (val) => {
+                const c = loadBackendConfig();
+                c.defaults.translationEffort = val;
+                saveBackendConfig(c);
+                if (this.askPanelEl && this.sidebarMode === "models") this.renderAskPanelContent(false);
+              },
+              onSelect: (val) => {
+                const c = loadBackendConfig();
+                c.defaults.translationModel = val;
+                saveBackendConfig(c);
+                this.syncCatalogFromConfig(c);
+                if (this.askPanelEl && this.sidebarMode === "models") this.renderAskPanelContent(false);
+                this.retranslateCurrent();
+              }
+            },
+            ev.currentTarget
+          );
+        };
+        actions.appendChild(swBtn);
+      }
+
+      wrap.append(left, actions);
       frag.appendChild(wrap);
       return frag;
     }
@@ -7047,6 +6741,8 @@ class LectorReaderController {
 
   closeAskPanel() {
     this.clearAnchorPreviewOverlay();
+    this.closeLectorPopover();
+    this.closeLectorModal(true);
     const rDoc = this.readerDoc;
     const wasOpen = !!this.askPanelEl;
     if (this.askPanelEl) {
@@ -7055,7 +6751,12 @@ class LectorReaderController {
     }
     if (rDoc?.body) {
       rDoc.body.classList.remove("lector-ask-sidebar-open");
+      const mRoot = rDoc.getElementById("lector-modal-root");
+      if (mRoot) mRoot.remove();
+      const pRoot = rDoc.getElementById("lector-portal-root");
+      if (pRoot) pRoot.remove();
     }
+    this.detachGlobalPopoverDismissListeners();
     this.updateAskToggleButtonState();
     if (wasOpen && this.enabled) {
       setTimeout(() => this.restoreOverlaysAfterZoomOrRender(), 180);
@@ -7064,7 +6765,6 @@ class LectorReaderController {
 
   openAskPanel(target = "current") {
     if (target === "last") {
-      // Preserve last active sidebarMode
       if (this.sidebarMode === "ask" && this.askTab === "current" && !this.activeSentenceText) {
         this.askTab = "all";
       }
@@ -7073,8 +6773,12 @@ class LectorReaderController {
       if (target === "styles") this.annotationSubTab = "styles";
     } else if (target === "glossary") {
       this.saveSidebarMode("glossary");
-    } else if (target === "settings") {
-      this.saveSidebarMode("settings");
+    } else if (target === "settings" || target === "providers") {
+      this.saveSidebarMode("providers");
+    } else if (target === "models") {
+      this.saveSidebarMode("models");
+    } else if (target === "about") {
+      this.saveSidebarMode("about");
     } else {
       this.saveSidebarMode("ask");
       this.askTab = target === "all" ? "all" : "current";
@@ -7098,10 +6802,12 @@ class LectorReaderController {
     if (isNewlyOpened) {
       const panel = rDoc.createElement("div");
       panel.id = "lector-ask-panel";
+      panel.className = "lector-scope";
       rDoc.body.appendChild(panel);
       this.askPanelEl = panel;
     }
 
+    this.attachGlobalPopoverDismissListeners();
     this.updateAskToggleButtonState();
     this.loadPaperQAHistory();
     this.loadPaperAnnotationIndex(this.sidebarMode === "annotations");
@@ -7113,6 +6819,33 @@ class LectorReaderController {
     if (isNewlyOpened) {
       setTimeout(() => this.restoreOverlaysAfterZoomOrRender(), 180);
     }
+  }
+
+  attachGlobalPopoverDismissListeners() {
+    const rDoc = this.readerDoc;
+    const rWin = this.reader?._iframeWindow || rDoc?.defaultView;
+    if (!rDoc || this._boundDocClickClosePop) return;
+    this._boundDocClickClosePop = () => {
+      if (this.activePop) this.closeLectorPopover();
+    };
+    this._boundWinResizeClosePop = () => {
+      if (this.activePop) this.closeLectorPopover();
+    };
+    rDoc.addEventListener("click", this._boundDocClickClosePop, false);
+    rWin?.addEventListener?.("resize", this._boundWinResizeClosePop, false);
+  }
+
+  detachGlobalPopoverDismissListeners() {
+    const rDoc = this.readerDoc;
+    const rWin = this.reader?._iframeWindow || rDoc?.defaultView;
+    if (this._boundDocClickClosePop && rDoc) {
+      rDoc.removeEventListener("click", this._boundDocClickClosePop, false);
+    }
+    if (this._boundWinResizeClosePop && rWin) {
+      rWin.removeEventListener("resize", this._boundWinResizeClosePop, false);
+    }
+    this._boundDocClickClosePop = null;
+    this._boundWinResizeClosePop = null;
   }
 
   attachAskSidebarResizer(panel, rDoc) {
@@ -7149,7 +6882,6 @@ class LectorReaderController {
 
   sanitizePlainAnnotationNote(rawNote) {
     let s = String(rawNote || "").trim();
-    // Convert any accidental $...$ LaTeX into clean plain text / Unicode for Zotero's plain-text comment field
     s = s.replace(/`\$([^$]+)\$`/g, "$1").replace(/\$([^$]+)\$/g, (_, inner) => {
       let expr = inner.trim();
       expr = expr.replace(/\\(?:left|right|bigl|bigr|Bigl|Bigr|big|Big)\b/g, "");
@@ -7204,73 +6936,1126 @@ class LectorReaderController {
     }
   }
 
-  buildSidebarNavRail(rDoc) {
-    const rail = rDoc.createElement("div");
-    rail.className = "lector-nav-rail";
+  // MARK: - Unified Component Factories (Trigger Formatters, Portal Popover & Animated Modals)
 
-    const items = [
+  isProviderReady(cfg, group, id) {
+    if (group === "pro") {
+      const cli = cfg.cliSources?.[id];
+      const snap = getCLIDetectSnapshot(id);
+      return !!(cli?.enabled && snap.found);
+    }
+    const p = getProviderById(cfg, id);
+    return !!(p && p.enabled !== false && getProviderEnabledKeys(p).length > 0);
+  }
+
+  formatModelTriggerHtml(cfg, catalog, key, includeFollow = false, effortRaw = null) {
+    const resolvedEffId = effortRaw
+      ? (effortRaw === "follow_default" ? normalizeEffortValue(cfg?.defaults?.defaultEffort, false, "low") : normalizeEffortValue(effortRaw, false, "low"))
+      : null;
+    const effMeta = resolvedEffId ? THINKING_EFFORT_META[resolvedEffId] : null;
+    const effHtml = effMeta
+      ? `<span class="text-[11.5px] text-lector-muted shrink-0 ml-0.5">${escapeHtml(effMeta.label)}</span>`
+      : "";
+
+    if (includeFollow && (!key || key === "follow_default" || key === "follow_translation")) {
+      const defKey = cfg?.defaults?.defaultModel || "";
+      const base = catalog.find((x) => x.id === defKey) || catalog[0] || null;
+      const defEff = normalizeEffortValue(cfg?.defaults?.defaultEffort, false, "low");
+      const effOverridden = effortRaw && effortRaw !== "follow_default" && resolvedEffId !== defEff;
+      return `<span class="inline-flex items-center gap-1.5 min-w-0 truncate">
+        ${base ? getProviderLogoHtml(base.icon, 14) : ""}
+        <span class="text-lector-secondary shrink-0">跟随默认</span>
+        ${base ? `<span class="font-mono-code text-[11px] text-lector-muted truncate">(${escapeHtml(base.name)}${effOverridden ? "" : (effMeta ? ` · ${escapeHtml(effMeta.label)}` : "")})</span>` : ""}
+        ${effOverridden ? effHtml : ""}
+      </span>`;
+    }
+
+    const dups = getDuplicateModelNames(catalog);
+    const m = catalog.find((x) => x.id === key) || catalog[0] || null;
+    if (!m) {
+      return `<span class="text-lector-muted truncate">未启用模型</span>`;
+    }
+    return `<span class="inline-flex items-center gap-1.5 min-w-0 overflow-hidden">
+      ${getProviderLogoHtml(m.icon, 14)}
+      <span class="font-mono-code text-[12px] truncate">${escapeHtml(m.name)}</span>
+      ${dups.has(m.name) ? `<span class="text-[11px] text-lector-muted shrink-0">· ${escapeHtml(m.shortName)}</span>` : ""}
+      ${effHtml}
+    </span>`;
+  }
+
+  getAnchorRectInReaderDoc(anchorEl) {
+    const rDoc = this.readerDoc;
+    const raw = anchorEl.getBoundingClientRect();
+    if (!rDoc || anchorEl.ownerDocument === rDoc) {
+      return { left: raw.left, right: raw.right, top: raw.top, bottom: raw.bottom, width: raw.width, height: raw.height };
+    }
+    // Anchor lives inside the PDF primaryView iframe -> translate into readerDoc viewport coords
+    try {
+      const iframes = rDoc.querySelectorAll("iframe");
+      for (let i = 0; i < iframes.length; i++) {
+        if (iframes[i].contentDocument === anchorEl.ownerDocument) {
+          const fr = iframes[i].getBoundingClientRect();
+          return {
+            left: fr.left + raw.left,
+            right: fr.left + raw.right,
+            top: fr.top + raw.top,
+            bottom: fr.top + raw.bottom,
+            width: raw.width,
+            height: raw.height
+          };
+        }
+      }
+    } catch (_) {}
+    return { left: raw.left, right: raw.right, top: raw.top, bottom: raw.bottom, width: raw.width, height: raw.height };
+  }
+
+  openLectorPopover(popCfg, anchorEl) {
+    if (!anchorEl) return;
+    this.injectUIStyles();
+    this.attachGlobalPopoverDismissListeners();
+    if (this.activePop && this.activePop.id === popCfg.id) {
+      this.closeLectorPopover();
+      return;
+    }
+    this.activePop = Object.assign({}, popCfg, { rect: this.getAnchorRectInReaderDoc(anchorEl) });
+    this.popSearch = "";
+    this.popProvider = "all";
+    this.renderLectorPopover();
+  }
+
+  closeLectorPopover() {
+    this.activePop = null;
+    const rDoc = this.readerDoc;
+    const portal = rDoc?.getElementById("lector-portal-root");
+    if (portal) portal.innerHTML = "";
+  }
+
+  renderLectorPopover() {
+    const rDoc = this.readerDoc;
+    if (!rDoc || !rDoc.body) return;
+    let portal = rDoc.getElementById("lector-portal-root");
+    if (!portal) {
+      portal = rDoc.createElement("div");
+      portal.id = "lector-portal-root";
+      portal.className = "lector-scope";
+      rDoc.body.appendChild(portal);
+    }
+
+    const pop = this.activePop;
+    if (!pop) {
+      portal.innerHTML = "";
+      return;
+    }
+
+    const rWin = this.reader?._iframeWindow || rDoc.defaultView;
+    const winW = rWin?.innerWidth || 1200;
+    const winH = rWin?.innerHeight || 800;
+    const width = pop.kind === "model" ? 272 : (pop.kind === "strategy" ? 276 : 206);
+    const r = pop.rect;
+    let left = pop.align === "right" ? r.right - width : r.left;
+    left = Math.max(8, Math.min(left, winW - width - 8));
+
+    let placement = pop.placement || "bottom";
+    if (placement === "bottom" && winH - r.bottom < 250 && r.top > 260) placement = "top";
+    if (placement === "top" && r.top < 250 && winH - r.bottom > 260) placement = "bottom";
+
+    const posStyle = placement === "top"
+      ? `position:fixed;z-index:100040;left:${Math.round(left)}px;bottom:${Math.max(8, Math.round(winH - r.top + 6))}px;width:${width}px;`
+      : `position:fixed;z-index:100040;left:${Math.round(left)}px;top:${Math.max(8, Math.round(r.bottom + 6))}px;width:${width}px;`;
+
+    let inner = "";
+    if (pop.kind === "model") {
+      const cfg = loadBackendConfig();
+      const all = getUnifiedModelCatalog(cfg, false);
+      const provTabs = [];
+      const seenP = new Set();
+      for (const m of all) {
+        const pk = `${m.sourceKind}:${m.sourceId}`;
+        if (!seenP.has(pk)) {
+          seenP.add(pk);
+          provTabs.push({ key: pk, name: m.shortName });
+        }
+      }
+      const kw = this.popSearch.trim().toLowerCase();
+      const filtered = all.filter((m) => {
+        const pk = `${m.sourceKind}:${m.sourceId}`;
+        return (
+          (this.popProvider === "all" || pk === this.popProvider) &&
+          (!kw || m.name.toLowerCase().includes(kw) || m.providerName.toLowerCase().includes(kw))
+        );
+      });
+      const groups = new Map();
+      for (const m of filtered) {
+        const pk = `${m.sourceKind}:${m.sourceId}`;
+        if (!groups.has(pk)) groups.set(pk, { name: m.providerName, icon: m.icon, items: [] });
+        groups.get(pk).items.push(m);
+      }
+
+      let listHtml = "";
+      if (pop.includeFollow && !kw && this.popProvider === "all") {
+        const sel = !pop.current || pop.current === "follow_default";
+        listHtml += `<button data-pv="follow_default" class="w-full h-[30px] px-2 rounded-[6px] border-0 flex items-center justify-between text-left text-[12.5px] cursor-pointer ${sel ? "bg-lector-accent-soft text-lector-text" : "bg-transparent text-lector-text hover:bg-lector-hover"}">
+          <span>跟随默认</span>${sel ? `<span class="text-lector-accent">${LECTOR_SVG.check}</span>` : ""}
+        </button>`;
+      }
+      for (const [, g] of groups) {
+        listHtml += `<div class="px-2 pt-2 pb-1 first:pt-1 text-[11px] font-medium text-lector-muted flex items-center gap-1.5 select-none">
+          ${getProviderLogoHtml(g.icon, 13)}<span>${escapeHtml(g.name)}</span>
+        </div>`;
+        listHtml += g.items.map((m) => {
+          const sel = pop.current === m.id;
+          return `<button data-pv="${escapeHtml(m.id)}" class="w-full h-[30px] px-2 rounded-[6px] border-0 flex items-center justify-between gap-2 text-left cursor-pointer ${sel ? "bg-lector-accent-soft text-lector-text" : "bg-transparent text-lector-text hover:bg-lector-hover"}">
+            <span class="font-mono-code text-[12px] truncate">${escapeHtml(m.name)}</span>
+            ${sel ? `<span class="text-lector-accent shrink-0">${LECTOR_SVG.check}</span>` : ""}
+          </button>`;
+        }).join("");
+      }
+
+      inner = `
+        <div class="p-1.5 border-b border-lector-hairline space-y-1.5">
+          <input id="lector-pop-search" class="${LECTOR_CLS.input} h-[27px] w-full text-[12px]" placeholder="搜索模型" value="${escapeHtml(this.popSearch)}" />
+          ${provTabs.length > 1 ? `
+            <div class="flex items-center gap-0.5 overflow-x-auto">
+              <button data-pf="all" class="h-[22px] px-2 rounded-[6px] border-0 text-[11.5px] cursor-pointer shrink-0 ${this.popProvider === "all" ? "bg-lector-active text-lector-text font-medium" : "bg-transparent text-lector-secondary hover:bg-lector-hover hover:text-lector-text"}">全部</button>
+              ${provTabs.map((t) => `<button data-pf="${escapeHtml(t.key)}" class="h-[22px] px-2 rounded-[6px] border-0 text-[11.5px] cursor-pointer shrink-0 ${this.popProvider === t.key ? "bg-lector-active text-lector-text font-medium" : "bg-transparent text-lector-secondary hover:bg-lector-hover hover:text-lector-text"}">${escapeHtml(t.name)}</button>`).join("")}
+            </div>` : ""}
+        </div>
+        <div class="p-1 max-h-[210px] overflow-y-auto">${listHtml || `<div class="py-5 text-center text-[12px] text-lector-muted">无匹配模型</div>`}</div>
+        ${pop.withEffort ? `
+          <div class="px-2 py-2 border-t border-lector-hairline flex items-center justify-between gap-2">
+            <span class="text-[11.5px] text-lector-muted shrink-0">思考强度</span>
+            <div class="inline-flex items-center gap-0.5 p-0.5 rounded-[7px] bg-lector-hover">
+              ${ALL_EFFORTS.map((eid) => {
+                const em = THINKING_EFFORT_META[eid];
+                return `<button data-pe="${eid}" class="h-[22px] px-2 rounded-[5px] border-0 text-[11.5px] cursor-pointer transition-colors ${pop.effortValue === eid ? "bg-lector-popover text-lector-accent font-medium shadow-sm" : "bg-transparent text-lector-secondary hover:text-lector-text"}">${em.label}</button>`;
+              }).join("")}
+            </div>
+          </div>` : ""}
+      `;
+    } else if (pop.kind === "strategy") {
+      inner = `<div class="p-1.5 space-y-0.5">${TRANSLATION_STRATEGIES.map((s) => {
+        const sel = pop.current === s.id;
+        return `<button data-pv="${s.id}" class="w-full px-2.5 py-2 rounded-[7px] border-0 flex items-start justify-between gap-2 text-left cursor-pointer ${sel ? "bg-lector-accent-soft text-lector-text" : "bg-transparent text-lector-text hover:bg-lector-hover"}">
+          <span class="min-w-0">
+            <span class="block text-[12.5px] ${sel ? "font-medium" : ""}">${s.label}</span>
+            <span class="block text-[11px] text-lector-muted leading-[1.4] mt-0.5">${s.desc}</span>
+          </span>
+          ${sel ? `<span class="text-lector-accent shrink-0 mt-0.5">${LECTOR_SVG.check}</span>` : ""}
+        </button>`;
+      }).join("")}</div>`;
+    } else if (pop.kind === "ann_cat") {
+      inner = `<div class="p-1">${ANNOTATION_CATEGORIES.map((c) => {
+        const st = this.getStyleForCategory(c.id);
+        const sel = pop.current === c.id;
+        return `<button data-pv="${c.id}" class="w-full h-[30px] px-2 rounded-[6px] border-0 flex items-center justify-between text-[12.5px] cursor-pointer ${sel ? "bg-lector-accent-soft text-lector-text" : "bg-transparent text-lector-text hover:bg-lector-hover"}">
+          <span class="inline-flex items-center gap-2"><span class="w-2 h-2 rounded-full shrink-0" style="background:${st.color};"></span><span>${c.label}</span></span>
+          ${sel ? `<span class="text-lector-accent">${LECTOR_SVG.check}</span>` : ""}
+        </button>`;
+      }).join("")}</div>`;
+    }
+
+    portal.innerHTML = `<div class="rounded-[12px] border border-lector-border bg-lector-popover text-lector-text l-popover-shadow overflow-hidden flex flex-col" style="${posStyle}">${inner}</div>`;
+
+    const ps = portal.querySelector("#lector-pop-search");
+    if (ps) {
+      ps.onclick = (e) => e.stopPropagation();
+      ps.oninput = (e) => {
+        this.popSearch = e.target.value;
+        const pos = e.target.selectionStart;
+        this.renderLectorPopover();
+        const next = rDoc.getElementById("lector-pop-search");
+        if (next) { next.focus(); next.setSelectionRange(pos, pos); }
+      };
+    }
+    portal.querySelectorAll("[data-pf]").forEach((b) => {
+      b.onclick = (e) => {
+        e.stopPropagation();
+        this.popProvider = b.getAttribute("data-pf") || "all";
+        this.renderLectorPopover();
+      };
+    });
+    portal.querySelectorAll("[data-pe]").forEach((b) => {
+      b.onclick = (e) => {
+        e.stopPropagation();
+        const val = b.getAttribute("data-pe");
+        if (!val) return;
+        pop.effortValue = val;
+        if (typeof pop.onEffort === "function") pop.onEffort(val);
+        this.renderLectorPopover();
+      };
+    });
+    portal.querySelectorAll("[data-pv]").forEach((b) => {
+      b.onclick = (e) => {
+        e.stopPropagation();
+        const val = b.getAttribute("data-pv");
+        const fn = pop.onSelect;
+        this.closeLectorPopover();
+        if (typeof fn === "function") fn(val);
+      };
+    });
+  }
+
+  // MARK: - Smooth Animated Modal Layer (Provider Detail & Custom API Creation)
+
+  openProviderModal(pid) {
+    this.closeLectorPopover();
+    this.injectUIStyles();
+    this.modalKind = "provider";
+    this.modalProviderId = pid;
+    this.modalShowAdvanced = false;
+    this.modalModelSearch = "";
+    this.modalNewModelDraft = "";
+    this.modalAddingKey = false;
+    this.modalEditingKeyId = null;
+    this.modalCopiedKeyId = null;
+    this.modalDragKeyId = null;
+    this.modalError = "";
+    this.cliDetecting = false;
+    this.connTesting = false;
+    this.connTestResult = null;
+    this.keyTestResults = {};
+    this.modelTesting = false;
+    this.modelTestResults = {};
+    this.modelRefreshing = false;
+    this.modelRefreshDone = false;
+    this.renderLectorModal(true);
+  }
+
+  openCustomProviderModal() {
+    this.closeLectorPopover();
+    this.injectUIStyles();
+    this.modalKind = "custom_provider";
+    this.modalProviderId = null;
+    this.customDraft = { name: "", baseUrl: "", apiKey: "", initialModel: "" };
+    this.modalError = "";
+    this.customTesting = false;
+    this.customTestResult = null;
+    this.renderLectorModal(true);
+  }
+
+  closeLectorModal(immediate = false) {
+    this.modalKind = null;
+    this.modalProviderId = null;
+    const rDoc = this.readerDoc;
+    const scrim = rDoc?.getElementById("lector-modal-root");
+    if (!scrim) return;
+    scrim.classList.remove("open");
+    if (immediate) {
+      const panel = scrim.querySelector("#lector-modal-panel");
+      if (panel) panel.innerHTML = "";
+    } else {
+      setTimeout(() => {
+        if (!this.modalKind) {
+          const panel = scrim.querySelector("#lector-modal-panel");
+          if (panel) panel.innerHTML = "";
+        }
+      }, 190);
+    }
+  }
+
+  ensureModalRoot() {
+    const rDoc = this.readerDoc;
+    if (!rDoc || !rDoc.body) return null;
+    let scrim = rDoc.getElementById("lector-modal-root");
+    if (!scrim) {
+      scrim = rDoc.createElement("div");
+      scrim.id = "lector-modal-root";
+      scrim.className = "lector-scope l-modal-scrim";
+      const panel = rDoc.createElement("div");
+      panel.id = "lector-modal-panel";
+      panel.className = "l-modal-panel";
+      scrim.appendChild(panel);
+      scrim.onclick = (e) => {
+        if (e.target === scrim) this.closeLectorModal();
+      };
+      rDoc.body.appendChild(scrim);
+    }
+    return scrim;
+  }
+
+  renderLectorModal(animateOpen = false) {
+    const rDoc = this.readerDoc;
+    const scrim = this.ensureModalRoot();
+    if (!rDoc || !scrim) return;
+    const panel = scrim.querySelector("#lector-modal-panel");
+    if (!panel) return;
+
+    if (!this.modalKind) {
+      scrim.classList.remove("open");
+      return;
+    }
+
+    const rWin = this.reader?._iframeWindow || rDoc.defaultView;
+
+    // ─── MODAL A: CREATE CUSTOM API PROVIDER ──────────────────────────
+    if (this.modalKind === "custom_provider") {
+      panel.innerHTML = `
+        <div class="h-[46px] shrink-0 px-4 border-b border-lector-hairline flex items-center justify-between gap-2">
+          <span class="text-[13.5px] font-semibold">自定义 API 供应商</span>
+          <button id="lm-close" class="${LECTOR_CLS.btnIcon}" title="关闭">${LECTOR_SVG.close}</button>
+        </div>
+        <div class="flex-1 overflow-y-auto px-4 py-4 space-y-3.5">
+          <div class="space-y-1.5">
+            <label class="block text-[12px] text-lector-secondary">名称</label>
+            <input id="lcp-name" class="${LECTOR_CLS.input} w-full" placeholder="输入名称" value="${escapeHtml(this.customDraft.name)}" />
+          </div>
+          <div class="space-y-1.5">
+            <label class="block text-[12px] text-lector-secondary">Base URL</label>
+            <input id="lcp-url" class="${LECTOR_CLS.input} font-mono-code text-[12px] w-full" placeholder="接口地址" value="${escapeHtml(this.customDraft.baseUrl)}" />
+          </div>
+          <div class="space-y-1.5">
+            <label class="block text-[12px] text-lector-secondary">API Key</label>
+            <input id="lcp-key" type="password" class="${LECTOR_CLS.input} font-mono-code text-[12px] w-full" placeholder="粘贴密钥" value="${escapeHtml(this.customDraft.apiKey)}" />
+          </div>
+          <div class="space-y-1.5">
+            <label class="block text-[12px] text-lector-secondary">初始模型</label>
+            <input id="lcp-model" class="${LECTOR_CLS.input} font-mono-code text-[12px] w-full" placeholder="选填" value="${escapeHtml(this.customDraft.initialModel)}" />
+          </div>
+          ${this.modalError ? `<div class="text-[12px] text-lector-danger">${escapeHtml(this.modalError)}</div>` : ""}
+          ${this.customTestResult ? `
+            <div class="flex items-center gap-1.5 text-[12px] ${this.customTestResult.ok ? "text-lector-live" : "text-lector-danger"}">
+              <span class="w-1.5 h-1.5 rounded-full shrink-0 ${this.customTestResult.ok ? "bg-lector-live" : "bg-lector-danger"}"></span>
+              <span>${escapeHtml(this.customTestResult.text)}</span>
+            </div>` : ""}
+        </div>
+        <div class="px-4 py-3 border-t border-lector-hairline flex items-center justify-between gap-2 shrink-0">
+          <button id="lcp-test" class="${LECTOR_CLS.btnGhost} -ml-2" ${this.customTesting ? "disabled" : ""}>${this.customTesting ? "测试中..." : "测试连接"}</button>
+          <div class="flex items-center gap-2">
+            <button id="lcp-cancel" class="${LECTOR_CLS.btnGhost}">取消</button>
+            <button id="lcp-save" class="${LECTOR_CLS.btnSoft} text-lector-accent">添加供应商</button>
+          </div>
+        </div>
+      `;
+
+      panel.querySelector("#lm-close").onclick = () => this.closeLectorModal();
+      panel.querySelector("#lcp-cancel").onclick = () => this.closeLectorModal();
+      panel.querySelector("#lcp-name").oninput = (e) => { this.customDraft.name = e.target.value; };
+      panel.querySelector("#lcp-url").oninput = (e) => { this.customDraft.baseUrl = e.target.value; this.customTestResult = null; };
+      panel.querySelector("#lcp-key").oninput = (e) => { this.customDraft.apiKey = e.target.value; this.customTestResult = null; };
+      panel.querySelector("#lcp-model").oninput = (e) => { this.customDraft.initialModel = e.target.value; this.customTestResult = null; };
+
+      panel.querySelector("#lcp-test").onclick = async () => {
+        const url = this.customDraft.baseUrl.trim();
+        const key = this.customDraft.apiKey.trim();
+        const initM = this.customDraft.initialModel.trim();
+        this.modalError = "";
+        if (!url || !key) {
+          this.customTestResult = { ok: false, text: "请先填写 Base URL 和 API Key" };
+          this.renderLectorModal(false);
+          return;
+        }
+        this.customTesting = true;
+        this.customTestResult = null;
+        this.renderLectorModal(false);
+        try {
+          const probe = await probeSingleAPIKey(url, key);
+          if (probe.status !== "ok") {
+            this.customTestResult = { ok: false, text: `无法连接：${probe.msg || "请检查接口与密钥"}` };
+          } else if (initM) {
+            const tempProv = {
+              id: "temp",
+              name: this.customDraft.name.trim() || "自定义 API",
+              baseUrl: url,
+              enabled: true,
+              apiKeys: [{ id: "tk", label: "temp", value: key, enabled: true }],
+              enabledModels: [initM]
+            };
+            try {
+              await callDirectChatCompletion(tempProv, "Reply OK only.", "ping", initM, "off", 6);
+              this.customTestResult = { ok: true, text: `接口与模型 ${initM} 均连通` };
+            } catch (mErr) {
+              this.customTestResult = { ok: false, text: `接口连通，但模型不可用：${(mErr.message || "").slice(0, 48)}` };
+            }
+          } else {
+            this.customTestResult = { ok: true, text: "接口与密钥连通" };
+          }
+        } catch (err) {
+          this.customTestResult = { ok: false, text: err.message || "测试失败" };
+        } finally {
+          this.customTesting = false;
+          if (this.modalKind === "custom_provider") this.renderLectorModal(false);
+        }
+      };
+
+      panel.querySelector("#lcp-save").onclick = () => {
+        const name = this.customDraft.name.trim();
+        const url = this.customDraft.baseUrl.trim();
+        const key = this.customDraft.apiKey.trim();
+        const initM = this.customDraft.initialModel.trim();
+        if (!name || !url) {
+          this.modalError = "请填写名称和接口地址";
+          this.renderLectorModal(false);
+          return;
+        }
+        const cfg = loadBackendConfig();
+        const id = "custom_" + Date.now().toString(36);
+        cfg.providers.push({
+          id,
+          name,
+          shortName: name.slice(0, 8),
+          icon: "api",
+          baseUrl: url,
+          keyUrl: "",
+          apiKeys: key ? [{ id: "k_" + Date.now().toString(36), label: "默认账号", value: key, enabled: true }] : [],
+          enabled: true,
+          enabledModels: initM ? [initM] : [],
+          fetchedModels: [],
+          customModels: initM ? [initM] : [],
+          custom: true
+        });
+        saveBackendConfig(cfg);
+        this.syncCatalogFromConfig(cfg);
+        if (this.askPanelEl) this.renderAskPanelContent(false);
+        this.openProviderModal(id);
+      };
+    }
+
+    // ─── MODAL B: PROVIDER DETAIL (Pro CLI & Multi-Key API) ───────────
+    if (this.modalKind === "provider") {
+      const cfg = loadBackendConfig();
+      const isPro = this.modalProviderId === "agy" || this.modalProviderId === "codex";
+      const cliDef = isPro ? BUILTIN_CLI_SOURCES[this.modalProviderId] : null;
+      const cliSrc = isPro ? cfg.cliSources?.[this.modalProviderId] : null;
+      const apiProv = !isPro ? getProviderById(cfg, this.modalProviderId) : null;
+
+      if ((isPro && !cliSrc) || (!isPro && !apiProv)) {
+        this.closeLectorModal();
+        return;
+      }
+
+      const pName = isPro ? cliDef.name : apiProv.name;
+      const pIcon = isPro ? cliDef.icon : (apiProv.icon || "api");
+      const pEnabled = isPro ? !!cliSrc.enabled : apiProv.enabled !== false;
+      const ready = this.isProviderReady(cfg, isPro ? "pro" : "api", this.modalProviderId);
+      const snap = isPro ? getCLIDetectSnapshot(this.modalProviderId) : null;
+
+      const allModels = isPro ? getCLISourceAllModels(cliSrc, this.modalProviderId) : getProviderAllModels(apiProv);
+      const kw = this.modalModelSearch.trim().toLowerCase();
+      const visibleModels = allModels.filter((m) => !kw || m.id.toLowerCase().includes(kw));
+      const enabledCount = allModels.filter((m) => m.enabled).length;
+      const allVisibleOn = visibleModels.length > 0 && visibleModels.every((m) => m.enabled);
+
+      const commitConfig = (nextCfg) => {
+        saveBackendConfig(nextCfg);
+        this.syncCatalogFromConfig(nextCfg);
+        if (this.askPanelEl) this.renderAskPanelContent(false);
+      };
+
+      panel.innerHTML = `
+        <div class="h-[46px] shrink-0 px-4 border-b border-lector-hairline flex items-center justify-between gap-2">
+          <div class="flex items-center gap-2 min-w-0">
+            ${getProviderLogoHtml(pIcon, 16)}
+            <span class="text-[13.5px] font-semibold truncate">${escapeHtml(pName)}</span>
+            ${ready ? `<span class="w-1.5 h-1.5 rounded-full bg-lector-live shrink-0"></span>` : ""}
+          </div>
+          <div class="flex items-center gap-2 shrink-0">
+            <button id="lm-en" class="l-sw ${pEnabled ? "on" : ""}" title="启用或停用"><span class="l-sw-dot"></span></button>
+            <button id="lm-close" class="${LECTOR_CLS.btnIcon}" title="关闭">${LECTOR_SVG.close}</button>
+          </div>
+        </div>
+
+        <div class="flex-1 overflow-y-auto px-4 py-3.5 space-y-4">
+          ${isPro ? `
+            <section class="border-b border-lector-hairline pb-3.5 space-y-2.5">
+              <div class="flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2 min-w-0">
+                  <span class="text-[12.5px] text-lector-secondary shrink-0">本机 CLI</span>
+                  <span class="inline-flex items-center gap-1.5 text-[12.5px] ${this.cliDetecting ? "text-lector-muted" : (snap.found ? "text-lector-live" : "text-lector-warn")}">
+                    <span class="w-1.5 h-1.5 rounded-full ${this.cliDetecting ? "bg-lector-muted" : (snap.found ? "bg-lector-live" : "bg-lector-warn")}"></span>
+                    ${this.cliDetecting ? "检测中" : (snap.found ? "已就绪" : "未检测到")}
+                  </span>
+                </div>
+                <div class="flex items-center gap-1 shrink-0">
+                  <button id="lm-detect" class="${LECTOR_CLS.btnGhost} h-[26px] px-2 text-[11.5px]" ${this.cliDetecting ? "disabled" : ""}>检测</button>
+                  <button id="lm-adv-tog" class="${LECTOR_CLS.btnGhost} h-[26px] px-1.5 text-[11.5px]">
+                    <span>高级</span>
+                    <span class="transition-transform ${this.modalShowAdvanced ? "rotate-90" : ""}">${LECTOR_SVG.chevronRight}</span>
+                  </button>
+                </div>
+              </div>
+              ${this.modalShowAdvanced || !snap.found ? `
+                <div class="pt-1 space-y-1.5">
+                  <input id="lm-bin" class="${LECTOR_CLS.input} font-mono-code text-[12px] w-full" placeholder="自定义命令路径" value="${escapeHtml(cliSrc.binaryPath || "")}" />
+                  ${snap.found && snap.path ? `<div class="font-mono-code text-[11px] text-lector-muted truncate">当前：${escapeHtml(cliSrc.binaryPath || snap.path)}</div>` : ""}
+                </div>
+              ` : ""}
+            </section>
+          ` : `
+            <section class="border-b border-lector-hairline pb-3.5 space-y-3">
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="text-[12.5px] text-lector-secondary shrink-0">Base URL</span>
+                  <div class="flex items-center gap-1.5 flex-1 max-w-[278px]">
+                    <input id="lm-url" class="${LECTOR_CLS.input} font-mono-code text-[12px] flex-1 min-w-0" placeholder="接口地址" value="${escapeHtml(apiProv.baseUrl || "")}" />
+                    <button id="lm-test-conn" class="${LECTOR_CLS.btnSoft} h-[30px] px-2.5 shrink-0" ${this.connTesting ? "disabled" : ""}>${this.connTesting ? "测试中" : "测试连接"}</button>
+                  </div>
+                </div>
+                ${this.connTestResult ? `
+                  <div class="flex items-center justify-end gap-1.5 text-[11.5px] ${this.connTestResult.tone === "ok" ? "text-lector-live" : (this.connTestResult.tone === "warn" ? "text-lector-warn" : "text-lector-danger")}">
+                    <span class="w-1.5 h-1.5 rounded-full shrink-0 ${this.connTestResult.tone === "ok" ? "bg-lector-live" : (this.connTestResult.tone === "warn" ? "bg-lector-warn" : "bg-lector-danger")}"></span>
+                    <span>${escapeHtml(this.connTestResult.text)}</span>
+                  </div>` : ""}
+              </div>
+
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2">
+                    <span class="text-[12px] font-medium text-lector-secondary">API 密钥 <span class="text-lector-muted font-normal">(${(apiProv.apiKeys || []).length})</span></span>
+                    ${apiProv.keyUrl ? `<a id="lm-get-key" href="${escapeHtml(apiProv.keyUrl)}" class="inline-flex items-center gap-0.5 text-[11.5px] text-lector-muted hover:text-lector-accent no-underline transition-colors cursor-pointer"><span>获取密钥</span>${LECTOR_SVG.ext}</a>` : ""}
+                  </div>
+                  <button id="lm-add-key" class="${LECTOR_CLS.btnIcon}" title="添加密钥">${LECTOR_SVG.plus}</button>
+                </div>
+
+                ${this.modalAddingKey ? `
+                  <div class="py-1.5 space-y-1.5">
+                    <div class="flex items-center gap-1.5">
+                      <input id="lnk-label" class="${LECTOR_CLS.input} w-[104px] text-[12px]" placeholder="备注名" />
+                      <input id="lnk-val" type="password" class="${LECTOR_CLS.input} font-mono-code text-[12px] flex-1 min-w-0" placeholder="粘贴 API Key" />
+                    </div>
+                    <div class="flex items-center justify-end gap-1.5">
+                      <button id="lnk-cnl" class="${LECTOR_CLS.btnGhost} h-[26px]">取消</button>
+                      <button id="lnk-ok" class="${LECTOR_CLS.btnSoft} h-[26px]">保存</button>
+                    </div>
+                  </div>
+                ` : ""}
+
+                <div id="lm-key-list">
+                  ${(apiProv.apiKeys || []).length === 0
+                    ? `<div class="py-3 text-[12px] text-lector-muted">尚未添加密钥，点击右上角 + 添加</div>`
+                    : apiProv.apiKeys.map((k) => {
+                      if (this.modalEditingKeyId === k.id) {
+                        return `
+                          <div class="py-2 border-t border-lector-hairline first:border-t-0 space-y-1.5">
+                            <div class="flex items-center gap-1.5">
+                              <input id="lek-label" class="${LECTOR_CLS.input} w-[104px] text-[12px]" placeholder="备注名" value="${escapeHtml(k.label || "")}" />
+                              <input id="lek-val" class="${LECTOR_CLS.input} font-mono-code text-[12px] flex-1 min-w-0" placeholder="API Key" value="${escapeHtml(k.value)}" />
+                            </div>
+                            <div class="flex items-center justify-end gap-1.5">
+                              <button id="lek-cnl" class="${LECTOR_CLS.btnGhost} h-[26px]">取消</button>
+                              <button id="lek-ok" class="${LECTOR_CLS.btnSoft} h-[26px]">保存</button>
+                            </div>
+                          </div>`;
+                      }
+                      const copied = this.modalCopiedKeyId === k.id;
+                      const kres = this.keyTestResults[k.id];
+                      const kDot = kres
+                        ? (kres.status === "testing"
+                          ? `<span class="w-1.5 h-1.5 rounded-full bg-lector-muted animate-pulse shrink-0" title="测试中"></span>`
+                          : (kres.status === "ok"
+                            ? `<span class="w-1.5 h-1.5 rounded-full bg-lector-live shrink-0" title="密钥可用"></span>`
+                            : `<span class="w-1.5 h-1.5 rounded-full bg-lector-danger shrink-0" title="${escapeHtml(kres.msg || "密钥无效")}"></span>`))
+                        : "";
+                      return `
+                        <div draggable="true" data-key-row="${escapeHtml(k.id)}" class="hover-row h-[36px] border-t border-lector-hairline first:border-t-0 flex items-center justify-between gap-2 transition-colors">
+                          <div class="flex items-center gap-1.5 min-w-0">
+                            <span class="text-lector-muted cursor-grab active:cursor-grabbing shrink-0 flex items-center" title="拖拽调整调用顺序">${LECTOR_SVG.grip}</span>
+                            ${kDot}
+                            <span class="text-[12px] ${kres && kres.status === "err" ? "text-lector-danger" : "text-lector-text"} shrink-0 max-w-[74px] truncate" ${kres && kres.status === "err" ? `title="${escapeHtml(kres.msg || "密钥无效")}"` : ""}>${escapeHtml(k.label || "未命名")}</span>
+                            <span class="font-mono-code text-[11.5px] text-lector-muted truncate">${escapeHtml(maskApiKey(k.value))}</span>
+                            <div class="inline-flex items-center gap-0.5 shrink-0">
+                              <button data-key-copy="${escapeHtml(k.id)}" class="${LECTOR_CLS.btnIcon} w-[22px] h-[22px] ${copied ? "text-lector-live" : ""}" title="${copied ? "已复制" : "复制密钥"}">${copied ? LECTOR_SVG.check : LECTOR_SVG.copy}</button>
+                              <button data-key-edit="${escapeHtml(k.id)}" class="${LECTOR_CLS.btnIcon} w-[22px] h-[22px]" title="修改备注或密钥">${LECTOR_SVG.edit}</button>
+                            </div>
+                          </div>
+                          <div class="flex items-center gap-1.5 shrink-0">
+                            <button data-key-tog="${escapeHtml(k.id)}" class="l-sw ${k.enabled ? "on" : ""}" title="启用或停用"><span class="l-sw-dot"></span></button>
+                            <button data-key-del="${escapeHtml(k.id)}" class="${LECTOR_CLS.btnIcon} w-[22px] h-[22px] row-reveal hover:text-lector-danger" title="删除密钥">${LECTOR_SVG.close}</button>
+                          </div>
+                        </div>`;
+                    }).join("")}
+                </div>
+              </div>
+            </section>
+          `}
+
+          <section class="space-y-3">
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2">
+                <span class="text-[12px] font-semibold text-lector-secondary">模型 <span class="text-lector-muted font-normal">${enabledCount}/${allModels.length}</span></span>
+                ${this.modelRefreshDone ? `<span class="text-[11px] text-lector-muted">已更新</span>` : ""}
+              </div>
+              <div class="flex items-center gap-1">
+                <button id="lm-test-models" class="${LECTOR_CLS.btnGhost} h-[26px] px-1.5 text-[11.5px]" ${this.modelTesting || enabledCount === 0 ? "disabled" : ""} title="验证已启用模型的可达性">${this.modelTesting ? "测试中" : "测试模型"}</button>
+                <button id="lm-toggle-all" class="${LECTOR_CLS.btnGhost} h-[26px] px-1.5 text-[11.5px]">${allVisibleOn ? "全不选" : "全选"}</button>
+                <button id="lm-sync" class="${LECTOR_CLS.btnIcon}" title="重新获取模型列表">
+                  <span class="${this.modelRefreshing ? "spin-once inline-flex" : "inline-flex"}">${LECTOR_SVG.refresh}</span>
+                </button>
+              </div>
+            </div>
+
+            <input id="lm-ms" class="${LECTOR_CLS.input} w-full h-[29px] text-[12px]" placeholder="筛选模型" value="${escapeHtml(this.modalModelSearch)}" />
+
+            <div class="max-h-[190px] overflow-y-auto py-0.5">
+              ${visibleModels.length === 0
+                ? `<div class="py-4 text-center text-[12px] text-lector-muted">无匹配模型</div>`
+                : `<div class="flex flex-wrap gap-1.5">
+                    ${visibleModels.map((m) => {
+                      const res = this.modelTestResults[m.id];
+                      const isErr = res && res.status === "err";
+                      const isOk = res && res.status === "ok";
+                      const isTesting = res && res.status === "testing";
+                      const pillCls = isErr
+                        ? "bg-lector-control border-lector-danger text-lector-danger"
+                        : (m.enabled
+                          ? "bg-lector-accent-soft border-lector-focus text-lector-accent"
+                          : "bg-lector-control border-lector-border text-lector-secondary hover:text-lector-text hover:border-lector-focus");
+                      return `
+                        <div class="hover-row inline-flex items-center max-w-full rounded-full border transition-colors ${pillCls}" ${isErr ? `title="${escapeHtml(res.msg || "模型不可用")}"` : (isOk ? `title="模型可达"` : "")}>
+                          <button data-mtog="${escapeHtml(m.id)}" class="inline-flex items-center gap-1.5 h-[28px] pl-2.5 ${m.custom ? "pr-1" : "pr-2.5"} border-0 bg-transparent text-inherit cursor-pointer min-w-0">
+                            ${m.enabled && !isErr ? `<span class="shrink-0 flex items-center">${LECTOR_SVG.check}</span>` : ""}
+                            <span class="font-mono-code text-[12px] truncate">${escapeHtml(m.id)}</span>
+                            ${isTesting ? `<span class="w-1.5 h-1.5 rounded-full bg-lector-muted animate-pulse shrink-0"></span>` : ""}
+                            ${isOk ? `<span class="w-1.5 h-1.5 rounded-full bg-lector-live shrink-0"></span>` : ""}
+                            ${isErr ? `<span class="w-1.5 h-1.5 rounded-full bg-lector-danger shrink-0"></span>` : ""}
+                          </button>
+                          ${m.custom ? `<button data-mdel="${escapeHtml(m.id)}" class="inline-flex items-center justify-center w-[20px] h-[20px] mr-1 rounded-full border-0 bg-transparent text-lector-muted hover:text-lector-text hover:bg-lector-hover cursor-pointer shrink-0" title="移除">${LECTOR_SVG.close}</button>` : ""}
+                        </div>`;
+                    }).join("")}
+                  </div>`}
+            </div>
+
+            <div class="flex items-center gap-1.5 pt-0.5">
+              <input id="lm-newm" class="${LECTOR_CLS.input} font-mono-code text-[12px] flex-1 min-w-0 h-[30px]" placeholder="添加模型 ID" value="${escapeHtml(this.modalNewModelDraft)}" />
+              <button id="lm-okm" class="${LECTOR_CLS.btnSoft} h-[30px]">添加</button>
+            </div>
+
+            ${!isPro && apiProv.custom ? `<div class="pt-2 border-t border-lector-hairline"><button id="lm-delp" class="${LECTOR_CLS.btnGhost} text-lector-danger -ml-2">删除此供应商</button></div>` : ""}
+          </section>
+        </div>
+      `;
+
+      panel.querySelector("#lm-close").onclick = () => this.closeLectorModal();
+      panel.querySelector("#lm-en").onclick = () => {
+        const next = loadBackendConfig();
+        if (isPro) next.cliSources[this.modalProviderId].enabled = !next.cliSources[this.modalProviderId].enabled;
+        else {
+          const target = getProviderById(next, this.modalProviderId);
+          if (target) target.enabled = target.enabled === false;
+        }
+        commitConfig(next);
+        this.renderLectorModal(false);
+      };
+
+      if (isPro) {
+        panel.querySelector("#lm-detect").onclick = async () => {
+          this.cliDetecting = true;
+          this.renderLectorModal(false);
+          try {
+            const latest = loadBackendConfig();
+            await detectCLIBinary(this.modalProviderId, latest.cliSources[this.modalProviderId].binaryPath || "", true);
+            this.syncCatalogFromConfig(latest);
+            if (this.askPanelEl) this.renderAskPanelContent(false);
+          } catch (_) {}
+          this.cliDetecting = false;
+          if (this.modalKind === "provider" && this.modalProviderId === cliDef.id) this.renderLectorModal(false);
+        };
+        panel.querySelector("#lm-adv-tog").onclick = () => {
+          this.modalShowAdvanced = !this.modalShowAdvanced;
+          this.renderLectorModal(false);
+        };
+        const binInput = panel.querySelector("#lm-bin");
+        if (binInput) {
+          binInput.oninput = (e) => {
+            const next = loadBackendConfig();
+            next.cliSources[this.modalProviderId].binaryPath = e.target.value.trim();
+            saveBackendConfig(next);
+          };
+        }
+      } else {
+        const getKeyLink = panel.querySelector("#lm-get-key");
+        if (getKeyLink) {
+          getKeyLink.onclick = (e) => {
+            e.preventDefault();
+            openExternalURL(apiProv.keyUrl);
+          };
+        }
+        panel.querySelector("#lm-url").oninput = (e) => {
+          const next = loadBackendConfig();
+          const t = getProviderById(next, this.modalProviderId);
+          if (t) t.baseUrl = e.target.value.trim();
+          saveBackendConfig(next);
+          this.connTestResult = null;
+          this.keyTestResults = {};
+        };
+        panel.querySelector("#lm-test-conn").onclick = async () => {
+          const latest = loadBackendConfig();
+          const t = getProviderById(latest, this.modalProviderId);
+          const activeKeys = getProviderEnabledKeys(t);
+          if (!t?.baseUrl?.trim() || activeKeys.length === 0) {
+            this.connTestResult = { tone: "err", text: "请先填写 Base URL 并启用至少一个密钥" };
+            this.keyTestResults = {};
+            this.renderLectorModal(false);
+            return;
+          }
+          this.connTesting = true;
+          this.connTestResult = null;
+          this.keyTestResults = {};
+          for (const k of activeKeys) this.keyTestResults[k.id] = { status: "testing" };
+          this.renderLectorModal(false);
+
+          const res = await testProviderConnection(t);
+          this.connTesting = false;
+          this.connTestResult = { tone: res.tone, text: res.text };
+          this.keyTestResults = res.keyResults || {};
+          if (this.modalKind === "provider" && this.modalProviderId === t.id) this.renderLectorModal(false);
+        };
+        panel.querySelector("#lm-add-key").onclick = () => {
+          this.modalAddingKey = !this.modalAddingKey;
+          this.modalEditingKeyId = null;
+          this.renderLectorModal(false);
+        };
+        const nkOk = panel.querySelector("#lnk-ok");
+        if (nkOk) {
+          nkOk.onclick = () => {
+            const val = panel.querySelector("#lnk-val").value.trim();
+            const label = panel.querySelector("#lnk-label").value.trim();
+            if (!val) return;
+            const next = loadBackendConfig();
+            const t = getProviderById(next, this.modalProviderId);
+            if (!t) return;
+            if (!Array.isArray(t.apiKeys)) t.apiKeys = [];
+            t.apiKeys.push({
+              id: "k_" + Date.now().toString(36),
+              label: label || `账号 ${t.apiKeys.length + 1}`,
+              value: val,
+              enabled: true
+            });
+            this.modalAddingKey = false;
+            commitConfig(next);
+            this.renderLectorModal(false);
+          };
+          panel.querySelector("#lnk-cnl").onclick = () => {
+            this.modalAddingKey = false;
+            this.renderLectorModal(false);
+          };
+        }
+        const ekOk = panel.querySelector("#lek-ok");
+        if (ekOk) {
+          ekOk.onclick = () => {
+            const val = panel.querySelector("#lek-val").value.trim();
+            const label = panel.querySelector("#lek-label").value.trim();
+            const next = loadBackendConfig();
+            const t = getProviderById(next, this.modalProviderId);
+            const k = t?.apiKeys?.find((x) => x.id === this.modalEditingKeyId);
+            if (k && val) {
+              k.label = label || "未命名";
+              k.value = val;
+            }
+            this.modalEditingKeyId = null;
+            commitConfig(next);
+            this.renderLectorModal(false);
+          };
+          panel.querySelector("#lek-cnl").onclick = () => {
+            this.modalEditingKeyId = null;
+            this.renderLectorModal(false);
+          };
+        }
+
+        panel.querySelectorAll("[data-key-copy]").forEach((b) => {
+          b.onclick = () => {
+            const kid = b.getAttribute("data-key-copy");
+            const k = (apiProv.apiKeys || []).find((x) => x.id === kid);
+            if (!k) return;
+            copyTextToClipboard(k.value);
+            this.modalCopiedKeyId = k.id;
+            this.renderLectorModal(false);
+            setTimeout(() => {
+              if (this.modalCopiedKeyId === k.id) {
+                this.modalCopiedKeyId = null;
+                if (this.modalKind === "provider" && this.modalProviderId === apiProv.id) this.renderLectorModal(false);
+              }
+            }, 1200);
+          };
+        });
+        panel.querySelectorAll("[data-key-edit]").forEach((b) => {
+          b.onclick = () => {
+            this.modalEditingKeyId = b.getAttribute("data-key-edit");
+            this.modalAddingKey = false;
+            this.renderLectorModal(false);
+          };
+        });
+        panel.querySelectorAll("[data-key-tog]").forEach((b) => {
+          b.onclick = () => {
+            const kid = b.getAttribute("data-key-tog");
+            const next = loadBackendConfig();
+            const t = getProviderById(next, this.modalProviderId);
+            const k = t?.apiKeys?.find((x) => x.id === kid);
+            if (k) k.enabled = !k.enabled;
+            commitConfig(next);
+            this.renderLectorModal(false);
+          };
+        });
+        panel.querySelectorAll("[data-key-del]").forEach((b) => {
+          b.onclick = () => {
+            const kid = b.getAttribute("data-key-del");
+            const next = loadBackendConfig();
+            const t = getProviderById(next, this.modalProviderId);
+            if (t) t.apiKeys = (t.apiKeys || []).filter((x) => x.id !== kid);
+            commitConfig(next);
+            this.renderLectorModal(false);
+          };
+        });
+        // Gecko-safe drag-and-drop reorder for API keys
+        panel.querySelectorAll("[data-key-row]").forEach((row) => {
+          row.ondragstart = (e) => {
+            const kid = row.getAttribute("data-key-row");
+            this.modalDragKeyId = kid;
+            row.style.opacity = "0.45";
+            try {
+              e.dataTransfer.effectAllowed = "move";
+              e.dataTransfer.setData("text/plain", kid || "");
+            } catch (_) {}
+          };
+          row.ondragend = () => {
+            this.modalDragKeyId = null;
+            row.style.opacity = "";
+            panel.querySelectorAll("[data-key-row]").forEach((r) => { r.style.boxShadow = ""; });
+          };
+          row.ondragover = (e) => {
+            e.preventDefault();
+            const targetId = row.getAttribute("data-key-row");
+            if (!this.modalDragKeyId || this.modalDragKeyId === targetId) return;
+            row.style.boxShadow = "inset 0 2px 0 var(--lector-accent)";
+          };
+          row.ondragleave = () => { row.style.boxShadow = ""; };
+          row.ondrop = (e) => {
+            e.preventDefault();
+            row.style.boxShadow = "";
+            const fromId = this.modalDragKeyId;
+            const toId = row.getAttribute("data-key-row");
+            if (!fromId || !toId || fromId === toId) return;
+            const next = loadBackendConfig();
+            const t = getProviderById(next, this.modalProviderId);
+            if (!t || !Array.isArray(t.apiKeys)) return;
+            const fromIdx = t.apiKeys.findIndex((x) => x.id === fromId);
+            const toIdx = t.apiKeys.findIndex((x) => x.id === toId);
+            if (fromIdx < 0 || toIdx < 0) return;
+            const [moved] = t.apiKeys.splice(fromIdx, 1);
+            t.apiKeys.splice(toIdx, 0, moved);
+            commitConfig(next);
+            this.renderLectorModal(false);
+          };
+        });
+      }
+
+      // Models toolbar bindings (shared by Pro CLI and API providers)
+      panel.querySelector("#lm-test-models").onclick = async () => {
+        const latest = loadBackendConfig();
+        const curList = isPro
+          ? getCLISourceAllModels(latest.cliSources[this.modalProviderId], this.modalProviderId)
+          : getProviderAllModels(getProviderById(latest, this.modalProviderId));
+        const targets = curList.filter((m) => m.enabled);
+        if (!targets.length) return;
+        const pidSnapshot = this.modalProviderId;
+        this.modelTesting = true;
+        this.modelTestResults = {};
+        for (const m of targets) this.modelTestResults[m.id] = { status: "testing" };
+        this.renderLectorModal(false);
+
+        await Promise.all(
+          targets.map(async (m) => {
+            const res = await testSingleModelReachability(latest, isPro ? "cli" : "api", pidSnapshot, m.id);
+            this.modelTestResults[m.id] = res;
+            if (this.modalKind === "provider" && this.modalProviderId === pidSnapshot) {
+              this.renderLectorModal(false);
+            }
+          })
+        );
+        this.modelTesting = false;
+        if (this.modalKind === "provider" && this.modalProviderId === pidSnapshot) {
+          this.renderLectorModal(false);
+        }
+      };
+
+      panel.querySelector("#lm-toggle-all").onclick = () => {
+        const next = loadBackendConfig();
+        const targetObj = isPro ? next.cliSources[this.modalProviderId] : getProviderById(next, this.modalProviderId);
+        if (!targetObj) return;
+        const set = new Set(targetObj.enabledModels || []);
+        const turnOn = !allVisibleOn;
+        for (const m of visibleModels) {
+          if (turnOn) set.add(m.id);
+          else set.delete(m.id);
+        }
+        targetObj.enabledModels = Array.from(set);
+        commitConfig(next);
+        this.renderLectorModal(false);
+      };
+
+      panel.querySelector("#lm-sync").onclick = async () => {
+        const pidSnapshot = this.modalProviderId;
+        this.modelRefreshing = true;
+        this.modelRefreshDone = false;
+        this.renderLectorModal(false);
+        try {
+          const next = loadBackendConfig();
+          if (isPro) {
+            if (pidSnapshot === "agy") {
+              const ids = await fetchAgyModelsFromCLI(next.cliSources.agy);
+              if (ids.length) next.cliSources.agy.fetchedModels = ids;
+            } else {
+              await detectCLIBinary("codex", next.cliSources.codex.binaryPath || "", true);
+            }
+          } else {
+            const t = getProviderById(next, pidSnapshot);
+            const ids = await fetchProviderModelsFromAPI(t);
+            if (ids.length) {
+              t.fetchedModels = ids;
+              if (!t.enabledModels.length) t.enabledModels = ids.slice(0, 3);
+            }
+          }
+          commitConfig(next);
+          this.modelRefreshDone = true;
+        } catch (err) {
+          if (!isPro) {
+            this.connTestResult = { tone: "err", text: err.message || "拉取模型失败" };
+          }
+        } finally {
+          this.modelRefreshing = false;
+          if (this.modalKind === "provider" && this.modalProviderId === pidSnapshot) {
+            this.renderLectorModal(false);
+          }
+          setTimeout(() => {
+            this.modelRefreshDone = false;
+            if (this.modalKind === "provider" && this.modalProviderId === pidSnapshot) {
+              this.renderLectorModal(false);
+            }
+          }, 1800);
+        }
+      };
+
+      const newmInput = panel.querySelector("#lm-newm");
+      const doAddModel = () => {
+        const v = (newmInput?.value || "").trim();
+        if (!v) return;
+        const next = loadBackendConfig();
+        const targetObj = isPro ? next.cliSources[this.modalProviderId] : getProviderById(next, this.modalProviderId);
+        if (!targetObj) return;
+        targetObj.customModels = normalizeStringList([...(targetObj.customModels || []), v]);
+        targetObj.enabledModels = normalizeStringList([...(targetObj.enabledModels || []), v]);
+        this.modalNewModelDraft = "";
+        commitConfig(next);
+        this.renderLectorModal(false);
+      };
+      if (newmInput) {
+        newmInput.oninput = (e) => { this.modalNewModelDraft = e.target.value; };
+        newmInput.onkeydown = (e) => {
+          if (e.key === "Enter" && !e.isComposing) {
+            e.preventDefault();
+            doAddModel();
+          }
+        };
+      }
+      panel.querySelector("#lm-okm").onclick = doAddModel;
+
+      const msInput = panel.querySelector("#lm-ms");
+      if (msInput) {
+        msInput.oninput = (e) => {
+          this.modalModelSearch = e.target.value;
+          const pos = e.target.selectionStart;
+          this.renderLectorModal(false);
+          const n = scrim.querySelector("#lm-ms");
+          if (n) { n.focus(); n.setSelectionRange(pos, pos); }
+        };
+      }
+
+      panel.querySelectorAll("[data-mtog]").forEach((b) => {
+        b.onclick = () => {
+          const mid = b.getAttribute("data-mtog");
+          const next = loadBackendConfig();
+          const targetObj = isPro ? next.cliSources[this.modalProviderId] : getProviderById(next, this.modalProviderId);
+          if (!targetObj || !mid) return;
+          const set = new Set(targetObj.enabledModels || []);
+          if (set.has(mid)) set.delete(mid);
+          else set.add(mid);
+          targetObj.enabledModels = Array.from(set);
+          commitConfig(next);
+          this.renderLectorModal(false);
+        };
+      });
+
+      panel.querySelectorAll("[data-mdel]").forEach((b) => {
+        b.onclick = () => {
+          const mid = b.getAttribute("data-mdel");
+          const next = loadBackendConfig();
+          const targetObj = isPro ? next.cliSources[this.modalProviderId] : getProviderById(next, this.modalProviderId);
+          if (!targetObj || !mid) return;
+          targetObj.customModels = (targetObj.customModels || []).filter((x) => x !== mid);
+          targetObj.enabledModels = (targetObj.enabledModels || []).filter((x) => x !== mid);
+          commitConfig(next);
+          this.renderLectorModal(false);
+        };
+      });
+
+      const delBtn = panel.querySelector("#lm-delp");
+      if (delBtn) {
+        delBtn.onclick = () => {
+          const next = loadBackendConfig();
+          next.providers = next.providers.filter((x) => x.id !== this.modalProviderId);
+          commitConfig(next);
+          this.closeLectorModal();
+        };
+      }
+    }
+
+    if (animateOpen && rWin?.requestAnimationFrame) {
+      rWin.requestAnimationFrame(() => scrim.classList.add("open"));
+    } else {
+      scrim.classList.add("open");
+    }
+  }
+
+  // MARK: - Single 52px 3+3 Peer Navigation Rail
+
+  buildSidebarNavRail(rDoc) {
+    const rail = rDoc.createElement("aside");
+    rail.className = "w-[52px] shrink-0 h-full bg-lector-rail border-r border-lector-hairline py-2.5 px-[5px] flex flex-col items-center select-none";
+
+    const topTabs = [
+      { id: "ask", label: "询问", title: "针对论文句子提问与历史记录", icon: LECTOR_SVG.chat },
+      { id: "annotations", label: "注释", title: "本篇高亮与注释管理、样式模板", icon: LECTOR_SVG.note },
+      { id: "glossary", label: "术语", title: "论文领域与术语表", icon: LECTOR_SVG.book }
+    ];
+    const bottomTabs = [
+      { id: "providers", label: "供应商", title: "管理本机 CLI 与模型 API 供应商", icon: LECTOR_SVG.plug },
+      { id: "models", label: "模型", title: "默认模型与按场景微调", icon: LECTOR_SVG.sliders },
       {
-        id: "ask",
-        label: "询问",
-        title: "针对论文句子提问与历史记录",
-        svg: `<svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.2 5.2A2.2 2.2 0 0 1 6.4 3h7.2a2.2 2.2 0 0 1 2.2 2.2v6.6a2.2 2.2 0 0 1-2.2 2.2H9.2l-3.4 2.7a.5.5 0 0 1-.8-.4V14H6.4a2.2 2.2 0 0 1-2.2-2.2V5.2z"/><path d="M7.5 7.5h5M7.5 10.3h3.2"/></svg>`
-      },
-      {
-        id: "annotations",
-        label: "注释",
-        title: "本篇高亮与注释管理、样式模板",
-        svg: `<svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M12.6 3.6l3.8 3.8-7.4 7.4-4.2.9.9-4.2 6.9-7.9z"/><path d="M4 17h12"/></svg>`
-      },
-      {
-        id: "glossary",
-        label: "术语",
-        title: "论文领域与术语表",
-        svg: `<svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M4.5 4.2A1.7 1.7 0 0 1 6.2 2.5h9.3v14.8H6.2a1.7 1.7 0 0 0-1.7 1.7V4.2z"/><path d="M4.5 15.8a1.7 1.7 0 0 1 1.7-1.7h9.3"/><path d="M8 6.5h4.5M8 9.5h3.5"/></svg>`
+        id: "about",
+        label: "关于",
+        title: this.updateInfo?.hasUpdate ? `关于（发现新版本 v${this.updateInfo.latestVersion}）` : "版本与更新",
+        icon: LECTOR_SVG.info,
+        dot: !!this.updateInfo?.hasUpdate
       }
     ];
 
-    for (const item of items) {
+    const makeBtn = (t) => {
+      const active = this.sidebarMode === t.id;
       const btn = rDoc.createElement("button");
-      btn.className = this.sidebarMode === item.id ? "lector-nav-btn active" : "lector-nav-btn";
-      btn.title = item.title;
-      btn.innerHTML = `${item.svg}<span class="lector-nav-label">${item.label}</span>`;
+      btn.title = t.title;
+      btn.className = `relative w-[42px] h-[44px] rounded-[8px] border-0 flex flex-col items-center justify-center gap-[3px] cursor-pointer transition-colors ${active ? "bg-lector-accent-soft text-lector-accent font-medium" : "bg-transparent text-lector-secondary hover:bg-lector-hover hover:text-lector-text"}`;
+      btn.innerHTML = `${t.icon}<span class="text-[10.5px] leading-none">${t.label}</span>${t.dot ? `<span class="absolute top-1.5 right-2 w-1.5 h-1.5 rounded-full bg-lector-accent"></span>` : ""}`;
       btn.onclick = () => {
-        if (this.sidebarMode === item.id) return;
-        this.saveSidebarMode(item.id);
+        if (this.sidebarMode === t.id) return;
+        this.closeLectorPopover();
+        this.saveSidebarMode(t.id);
         this.glossaryEditing = false;
-        if (item.id === "annotations") {
-          this.loadPaperAnnotationIndex(true);
-        } else if (item.id === "glossary") {
-          this.ensureGlossaryLoaded(false);
-        }
-        this.renderAskPanelContent(item.id === "ask" && this.askTab === "current");
+        this.updateStatusMsg = "";
+        if (t.id === "annotations") this.loadPaperAnnotationIndex(true);
+        else if (t.id === "glossary") this.ensureGlossaryLoaded(false);
+        this.renderAskPanelContent(t.id === "ask" && this.askTab === "current");
       };
-      rail.appendChild(btn);
-    }
-
-    const railSpacer = rDoc.createElement("div");
-    railSpacer.className = "lector-nav-spacer";
-    rail.appendChild(railSpacer);
-
-    const settingsBtn = rDoc.createElement("button");
-    settingsBtn.className = this.sidebarMode === "settings" ? "lector-nav-btn active" : "lector-nav-btn";
-    settingsBtn.title = this.updateInfo?.hasUpdate
-      ? `设置（发现新版本 v${this.updateInfo.latestVersion}）`
-      : "模型、连接与更新设置";
-    settingsBtn.innerHTML = `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span class="lector-nav-label">设置</span>`;
-    if (this.updateInfo?.hasUpdate) {
-      const dot = rDoc.createElement("span");
-      dot.className = "lector-nav-dot";
-      settingsBtn.appendChild(dot);
-    }
-    settingsBtn.onclick = () => {
-      if (this.sidebarMode === "settings") return;
-      this.saveSidebarMode("settings");
-      this.glossaryEditing = false;
-      this.renderAskPanelContent(false);
+      return btn;
     };
-    rail.appendChild(settingsBtn);
 
+    const topGroup = rDoc.createElement("div");
+    topGroup.className = "flex flex-col items-center gap-1.5";
+    for (const t of topTabs) topGroup.appendChild(makeBtn(t));
+
+    const bottomGroup = rDoc.createElement("div");
+    bottomGroup.className = "mt-auto pt-2.5 border-t border-lector-hairline flex flex-col items-center gap-1.5";
+    for (const t of bottomTabs) bottomGroup.appendChild(makeBtn(t));
+
+    rail.append(topGroup, bottomGroup);
     return rail;
   }
 
@@ -7294,903 +8079,491 @@ class LectorReaderController {
     if (this.updateChecking || this.updateInstalling) return;
     this.updateChecking = true;
     this.updateStatusMsg = "";
-    if (this.askPanelEl && this.sidebarMode === "settings") this.renderAskPanelContent(false);
+    if (this.askPanelEl && this.sidebarMode === "about") this.renderAskPanelContent(false);
     try {
       const info = await fetchLatestUpdateInfo();
       this.updateInfo = info;
       try {
         Zotero.Prefs.set(LAST_UPDATE_CHECK_PREF_KEY, String(Date.now()), true);
       } catch (_) {}
-      this.updateStatusMsg = info.hasUpdate
-        ? `发现新版本 v${info.latestVersion}`
-        : `当前 v${PLUGIN_VERSION} 已是最新版本`;
+      this.updateStatusMsg = info.hasUpdate ? "" : "已是最新";
     } catch (err) {
-      this.updateStatusMsg = err.message || "检查更新失败，请检查网络";
+      this.updateStatusMsg = err.message || "检查失败";
     } finally {
       this.updateChecking = false;
-      if (this.askPanelEl && this.sidebarMode === "settings") this.renderAskPanelContent(false);
+      if (this.askPanelEl && this.sidebarMode === "about") this.renderAskPanelContent(false);
     }
   }
 
   async triggerOneClickPluginUpgrade() {
     if (!this.updateInfo?.hasUpdate || this.updateInstalling) return;
     this.updateInstalling = true;
-    this.updateStatusMsg = `正在下载并安装 v${this.updateInfo.latestVersion}`;
-    if (this.askPanelEl && this.sidebarMode === "settings") this.renderAskPanelContent(false);
+    this.updateStatusMsg = "升级中...";
+    if (this.askPanelEl && this.sidebarMode === "about") this.renderAskPanelContent(false);
     try {
       const targetVer = this.updateInfo.latestVersion;
       await installPluginUpdateInPlace(this.updateInfo);
       this.updateInfo = { hasUpdate: false, latestVersion: targetVer, updateLink: "", updateHash: "" };
-      this.updateStatusMsg = `已更新至 v${targetVer}，重新开启伴读即生效`;
+      this.updateStatusMsg = `已升级至 v${targetVer}`;
     } catch (err) {
-      this.updateStatusMsg = `更新失败：${err.message || "未知错误"}`;
+      this.updateStatusMsg = err.message || "升级失败";
     } finally {
       this.updateInstalling = false;
-      if (this.askPanelEl && this.sidebarMode === "settings") this.renderAskPanelContent(false);
+      if (this.askPanelEl && this.sidebarMode === "about") this.renderAskPanelContent(false);
     }
   }
 
-  buildSettingsSidebarView(rDoc, header) {
-    const titleEl = rDoc.createElement("span");
-    titleEl.className = "lector-header-title";
-    titleEl.textContent = "模型与场景";
-    const spacer = rDoc.createElement("span");
-    spacer.style.marginLeft = "auto";
-    header.append(titleEl, spacer);
+  // MARK: - Sidebar View 4: 供应商 (Magpie Flat Borderless Grid)
 
-    const view = rDoc.createElement("div");
-    view.className = "lector-style-view";
-
+  buildProvidersSidebarView(rDoc, main) {
     const cfg = loadBackendConfig();
-    let draft = JSON.parse(JSON.stringify(cfg));
-
-    // Trigger background CLI probe once if not checked yet so status dots stay accurate
     if (!_cliDetectCache.agy.checked || !_cliDetectCache.codex.checked) {
       this.loadAvailableModels(false);
     }
 
-    const makeField = (labelText, controlEl) => {
-      const g = rDoc.createElement("div");
-      g.className = "lector-field-group";
-      const l = rDoc.createElement("label");
-      l.className = "lector-field-label";
-      l.textContent = labelText;
-      g.append(l, controlEl);
-      return g;
+    const header = rDoc.createElement("div");
+    header.className = "h-[42px] shrink-0 px-4 border-b border-lector-hairline flex items-center justify-between gap-2";
+    header.innerHTML = `
+      <span class="text-[13px] font-semibold">供应商</span>
+      <div class="flex items-center gap-0.5">
+        <button id="lp-add" class="${LECTOR_CLS.btnIcon}" title="添加自定义 API">${LECTOR_SVG.plus}</button>
+        <button id="lp-close" class="${LECTOR_CLS.btnIcon}" title="关闭 (Esc)">${LECTOR_SVG.close}</button>
+      </div>
+    `;
+    header.querySelector("#lp-add").onclick = () => this.openCustomProviderModal();
+    header.querySelector("#lp-close").onclick = () => this.closeAskPanel();
+
+    const kw = this.providerSearch.trim().toLowerCase();
+    const proItems = ["agy", "codex"]
+      .map((id) => ({ id, name: BUILTIN_CLI_SOURCES[id].name, icon: BUILTIN_CLI_SOURCES[id].icon, ready: this.isProviderReady(cfg, "pro", id) }))
+      .filter((x) => !kw || x.name.toLowerCase().includes(kw));
+
+    const apiItems = (cfg.providers || [])
+      .map((p) => ({ id: p.id, name: p.name, icon: p.icon || "api", ready: this.isProviderReady(cfg, "api", p.id) }))
+      .filter((x) => !kw || x.name.toLowerCase().includes(kw));
+
+    const cellHtml = (item) => `
+      <button data-openp="${escapeHtml(item.id)}" class="flex items-center gap-2.5 h-[36px] px-2 -mx-2 rounded-[8px] border-0 bg-transparent text-lector-text text-[13px] cursor-pointer hover:bg-lector-hover transition-colors text-left min-w-0">
+        ${getProviderLogoHtml(item.icon, 16)}
+        <span class="truncate">${escapeHtml(item.name)}</span>
+        ${item.ready ? `<span class="w-1.5 h-1.5 rounded-full bg-lector-live shrink-0"></span>` : ""}
+      </button>
+    `;
+
+    const body = rDoc.createElement("div");
+    body.className = "flex-1 overflow-y-auto px-4 py-3.5 space-y-5";
+    body.innerHTML = `
+      <input id="lp-search" class="${LECTOR_CLS.input} w-full h-[29px] text-[12px]" placeholder="查找供应商" value="${escapeHtml(this.providerSearch)}" />
+
+      <section class="space-y-2">
+        <div class="flex items-baseline gap-2">
+          <span class="text-[12px] font-semibold text-lector-text">订阅</span>
+          <span class="text-[11.5px] text-lector-muted">本机 CLI</span>
+        </div>
+        <div class="grid grid-cols-2 gap-x-4 gap-y-0.5">${proItems.map(cellHtml).join("") || `<div class="col-span-2 py-2 text-[12px] text-lector-muted">无匹配项</div>`}</div>
+      </section>
+
+      <section class="space-y-2">
+        <div class="flex items-baseline gap-2">
+          <span class="text-[12px] font-semibold text-lector-text">API</span>
+          <span class="text-[11.5px] text-lector-muted">模型接口</span>
+        </div>
+        <div class="grid grid-cols-2 gap-x-4 gap-y-0.5">${apiItems.map(cellHtml).join("") || `<div class="col-span-2 py-2 text-[12px] text-lector-muted">无匹配项</div>`}</div>
+      </section>
+    `;
+
+    const searchInp = body.querySelector("#lp-search");
+    searchInp.oninput = (e) => {
+      this.providerSearch = e.target.value;
+      const pos = e.target.selectionStart;
+      this.renderAskPanelContent(false);
+      const next = this.askPanelEl?.querySelector("#lp-search");
+      if (next) { next.focus(); next.setSelectionRange(pos, pos); }
     };
+    body.querySelectorAll("[data-openp]").forEach((b) => {
+      b.onclick = () => this.openProviderModal(b.getAttribute("data-openp"));
+    });
 
-    const buildGroupedModelSelect = (catalog, selectedVal, includeFollowOption = false) => {
-      const sel = rDoc.createElement("select");
-      sel.className = "lector-select-input";
+    main.append(header, body);
+  }
 
-      if (includeFollowOption) {
-        const fOpt = rDoc.createElement("option");
-        fOpt.value = "follow_translation";
-        fOpt.textContent = "跟随翻译模型";
-        if (!selectedVal || selectedVal === "follow_translation") fOpt.selected = true;
-        sel.appendChild(fOpt);
-      }
+  // MARK: - Sidebar View 5: 模型 (Zero-Config Defaults + Per-Scenario Fine-Tuning)
 
-      if (!catalog.length) {
-        const emptyOpt = rDoc.createElement("option");
-        emptyOpt.value = "";
-        emptyOpt.textContent = "请先在下方启用任一模型来源";
-        sel.appendChild(emptyOpt);
-        return sel;
-      }
+  buildModelsSidebarView(rDoc, main) {
+    const cfg = loadBackendConfig();
+    if (!_cliDetectCache.agy.checked || !_cliDetectCache.codex.checked) {
+      this.loadAvailableModels(false);
+    }
+    const catalog = getUnifiedModelCatalog(cfg, false);
+    const d = cfg.defaults;
+    const curStrat = TRANSLATION_STRATEGIES.find((s) => s.id === d.translationStrategy) || TRANSLATION_STRATEGIES[0];
+    const askEffMeta = THINKING_EFFORT_META[resolveEffectiveSceneEffort(cfg, "ask")] || THINKING_EFFORT_META.low;
+    const customCount = [d.translationModel, d.askModel, d.classifyModel].filter((x) => x && x !== "follow_default").length;
 
-      const byGroup = new Map();
-      for (const item of catalog) {
-        const gName = item.providerName || "其他";
-        if (!byGroup.has(gName)) byGroup.set(gName, []);
-        byGroup.get(gName).push(item);
-      }
-      for (const [gName, items] of byGroup.entries()) {
-        const grp = rDoc.createElement("optgroup");
-        grp.label = gName;
-        for (const it of items) {
-          const opt = rDoc.createElement("option");
-          opt.value = it.id;
-          opt.textContent = it.name;
-          if (it.id === selectedVal) opt.selected = true;
-          grp.appendChild(opt);
-        }
-        sel.appendChild(grp);
-      }
-      return sel;
-    };
+    const header = rDoc.createElement("div");
+    header.className = "h-[42px] shrink-0 px-4 border-b border-lector-hairline flex items-center justify-between gap-2";
+    header.innerHTML = `
+      <span class="text-[13px] font-semibold">模型</span>
+      <button id="lm-close-tab" class="${LECTOR_CLS.btnIcon}" title="关闭 (Esc)">${LECTOR_SVG.close}</button>
+    `;
+    header.querySelector("#lm-close-tab").onclick = () => this.closeAskPanel();
 
-    const readyCatalog = getUnifiedModelCatalog(draft, false);
+    const body = rDoc.createElement("div");
+    body.className = "flex-1 overflow-y-auto px-4 py-4 space-y-5";
+    body.innerHTML = `
+      <section class="space-y-2 pb-5 border-b border-lector-hairline">
+        <div>
+          <div class="text-[13px] font-medium text-lector-text">默认模型</div>
+          <div class="text-[11.5px] text-lector-muted mt-0.5">配好后，翻译、问答与注释均可直接使用</div>
+        </div>
+        <button id="lsel-default" class="${LECTOR_CLS.select} w-full">
+          ${this.formatModelTriggerHtml(cfg, catalog, d.defaultModel, false, d.defaultEffort)}
+          <span class="text-lector-muted shrink-0">${LECTOR_SVG.chevron}</span>
+        </button>
+      </section>
 
-    // 1. Scene Assignment & Request Strategy Block
-    const sceneBlock = rDoc.createElement("div");
-    sceneBlock.className = "lector-style-block";
+      <section class="space-y-4">
+        <button id="lbtn-tog-scenes" class="w-full border-0 bg-transparent p-0 flex items-center justify-between gap-2 text-left cursor-pointer group">
+          <div class="min-w-0">
+            <div class="flex items-center gap-1.5">
+              <span class="text-[13px] font-medium text-lector-text">按场景微调</span>
+              ${customCount > 0 ? `<span class="px-1.5 py-0.5 rounded-[5px] bg-lector-hover text-[10.5px] text-lector-secondary">已自定义 ${customCount} 项</span>` : ""}
+            </div>
+            ${!this.defaultsShowScenes ? `<div class="text-[11.5px] text-lector-muted mt-0.5 truncate">翻译策略：${escapeHtml(curStrat.label)} · 问答思考：${escapeHtml(askEffMeta.label)}</div>` : ""}
+          </div>
+          <span class="text-lector-muted group-hover:text-lector-text transition-transform shrink-0 ${this.defaultsShowScenes ? "rotate-90" : ""}">${LECTOR_SVG.chevronRight}</span>
+        </button>
 
-    const sceneHead = rDoc.createElement("div");
-    sceneHead.className = "lector-style-heading";
-    const sTitle = rDoc.createElement("span");
-    sTitle.textContent = "场景模型与请求策略";
-    const sCount = rDoc.createElement("span");
-    sCount.className = "lector-muted";
-    sCount.style.cssText = "font-weight:400;font-size:11px;";
-    sCount.textContent = readyCatalog.length > 0 ? `${readyCatalog.length} 个模型就绪` : "待配置来源";
-    sceneHead.append(sTitle, sCount);
-    sceneBlock.appendChild(sceneHead);
+        ${this.defaultsShowScenes ? `
+          <div class="space-y-4 pt-1">
+            <div class="space-y-2">
+              <div>
+                <div class="text-[12.5px] font-medium text-lector-text">逐句翻译</div>
+                <div class="text-[11.5px] text-lector-muted">原文彩色意群对照与论文术语提取</div>
+              </div>
+              <button id="lsel-trans" class="${LECTOR_CLS.select} w-full">
+                ${this.formatModelTriggerHtml(cfg, catalog, d.translationModel, true, d.translationEffort)}
+                <span class="text-lector-muted shrink-0">${LECTOR_SVG.chevron}</span>
+              </button>
+            </div>
 
-    const effectiveTransKey =
-      draft.scenes.translation && readyCatalog.some((m) => m.id === draft.scenes.translation)
-        ? draft.scenes.translation
-        : (readyCatalog[0]?.id || "");
-    const transSelect = buildGroupedModelSelect(readyCatalog, effectiveTransKey, false);
-    transSelect.onchange = () => {
-      draft.scenes.translation = transSelect.value;
-      saveBackendConfig(draft);
+            <div class="space-y-2">
+              <div>
+                <div class="text-[12.5px] font-medium text-lector-text">翻译请求策略</div>
+                <div class="text-[11.5px] text-lector-muted">${escapeHtml(curStrat.desc)}</div>
+              </div>
+              <button id="lsel-strat" class="${LECTOR_CLS.select} w-full">
+                <span class="truncate">${escapeHtml(curStrat.label)}</span>
+                <span class="text-lector-muted shrink-0">${LECTOR_SVG.chevron}</span>
+              </button>
+            </div>
+
+            <div class="space-y-2">
+              <div>
+                <div class="text-[12.5px] font-medium text-lector-text">侧栏问答</div>
+                <div class="text-[11.5px] text-lector-muted">阅读时在右侧随时针对当前句提问</div>
+              </div>
+              <button id="lsel-ask" class="${LECTOR_CLS.select} w-full">
+                ${this.formatModelTriggerHtml(cfg, catalog, d.askModel, true, d.askEffort)}
+                <span class="text-lector-muted shrink-0">${LECTOR_SVG.chevron}</span>
+              </button>
+            </div>
+
+            <div class="space-y-2">
+              <div>
+                <div class="text-[12.5px] font-medium text-lector-text">注释归类</div>
+                <div class="text-[11.5px] text-lector-muted">一键整理旧手动高亮时自动归类</div>
+              </div>
+              <button id="lsel-cls" class="${LECTOR_CLS.select} w-full">
+                ${this.formatModelTriggerHtml(cfg, catalog, d.classifyModel, true, d.classifyEffort)}
+                <span class="text-lector-muted shrink-0">${LECTOR_SVG.chevron}</span>
+              </button>
+            </div>
+          </div>
+        ` : ""}
+      </section>
+    `;
+
+    const updateDefaults = (mutator) => {
+      const next = loadBackendConfig();
+      mutator(next.defaults);
+      saveBackendConfig(next);
+      this.syncCatalogFromConfig(next);
       this.renderAskPanelContent(false);
     };
 
-    const classifySelect = buildGroupedModelSelect(readyCatalog, draft.scenes.classify || "follow_translation", true);
-    classifySelect.onchange = () => {
-      draft.scenes.classify = classifySelect.value || "follow_translation";
-      saveBackendConfig(draft);
+    body.querySelector("#lsel-default").onclick = (e) => {
+      e.stopPropagation();
+      this.openLectorPopover(
+        {
+          id: "m-def",
+          kind: "model",
+          align: "left",
+          placement: "bottom",
+          current: d.defaultModel,
+          withEffort: true,
+          effortValue: normalizeEffortValue(d.defaultEffort, false, "low"),
+          onEffort: (ev) => updateDefaults((def) => { def.defaultEffort = ev; }),
+          onSelect: (v) => updateDefaults((def) => { def.defaultModel = v; })
+        },
+        e.currentTarget
+      );
     };
 
-    sceneBlock.append(
-      makeField("逐句翻译与术语", transSelect),
-      makeField("注释归类", classifySelect)
-    );
-
-    // Tunable translation request strategy
-    const stratGroup = rDoc.createElement("div");
-    stratGroup.className = "lector-field-group";
-    const stratHead = rDoc.createElement("div");
-    stratHead.style.cssText = "display:flex;align-items:center;justify-content:space-between;";
-    const stratLbl = rDoc.createElement("span");
-    stratLbl.className = "lector-field-label";
-    stratLbl.textContent = "翻译请求策略";
-    const effectiveStrat = getEffectiveTranslationStrategy(draft);
-    const stratBadge = rDoc.createElement("span");
-    stratBadge.className = "lector-muted";
-    stratBadge.style.fontSize = "11px";
-    const effStratObj = TRANSLATION_STRATEGIES.find((x) => x.id === effectiveStrat);
-    stratBadge.textContent = draft.translationStrategy === "auto" ? `当前：${effStratObj?.label || ""}` : "";
-    stratHead.append(stratLbl, stratBadge);
-
-    const stratGrid = rDoc.createElement("div");
-    stratGrid.className = "lector-strat-grid";
-    for (const st of TRANSLATION_STRATEGIES) {
-      const sb = rDoc.createElement("button");
-      sb.className = draft.translationStrategy === st.id ? "lector-tpl-btn active" : "lector-tpl-btn";
-      sb.style.cssText = "padding:6px 3px;font-size:11.5px;";
-      sb.textContent = st.label;
-      sb.title = st.desc;
-      sb.onclick = () => {
-        draft.translationStrategy = st.id;
-        saveBackendConfig(draft);
-        this.renderAskPanelContent(false);
-      };
-      stratGrid.appendChild(sb);
-    }
-
-    const activeStratObj = TRANSLATION_STRATEGIES.find((x) => x.id === draft.translationStrategy) || TRANSLATION_STRATEGIES[0];
-    const stratHint = rDoc.createElement("div");
-    stratHint.className = "lector-muted";
-    stratHint.style.cssText = "font-size:11px;line-height:1.45;";
-    stratHint.textContent = activeStratObj.desc;
-
-    stratGroup.append(stratHead, stratGrid, stratHint);
-    sceneBlock.appendChild(stratGroup);
-    view.appendChild(sceneBlock);
-
-    // 2. Equalized Model Sources Block (CLI Sources + API Providers on equal footing)
-    const srcBlock = rDoc.createElement("div");
-    srcBlock.className = "lector-style-block";
-
-    const srcHead = rDoc.createElement("div");
-    srcHead.className = "lector-style-heading";
-    srcHead.innerHTML = `<span>模型来源</span><span class="lector-muted" style="font-weight:400;font-size:11px;">本机 CLI 与 API 平权导入</span>`;
-    srcBlock.appendChild(srcHead);
-
-    const sourceRow = rDoc.createElement("div");
-    sourceRow.className = "lector-preset-row";
-
-    // CLI source pills (Antigravity CLI, Codex CLI)
-    for (const cliId of ["agy", "codex"]) {
-      const def = BUILTIN_CLI_SOURCES[cliId];
-      const cliSrc = draft.cliSources[cliId];
-      const snap = getCLIDetectSnapshot(cliId);
-      const isReady = !!(cliSrc.enabled && snap.found);
-
-      const pb = rDoc.createElement("button");
-      pb.className = draft.activeSourceId === cliId && !this.settingsAddingProvider
-        ? "lector-ann-filter-pill active"
-        : "lector-ann-filter-pill";
-      if (isReady) {
-        const dot = rDoc.createElement("span");
-        dot.className = "lector-provider-dot";
-        pb.appendChild(dot);
-      }
-      const lbl = rDoc.createElement("span");
-      lbl.textContent = def.shortName;
-      pb.appendChild(lbl);
-      pb.onclick = () => {
-        draft.activeSourceId = cliId;
-        this.settingsAddingProvider = false;
-        this.settingsProviderStatus = "";
-        saveBackendConfig(draft);
-        this.renderAskPanelContent(false);
-      };
-      sourceRow.appendChild(pb);
-    }
-
-    // API provider pills
-    for (const p of draft.providers) {
-      const pb = rDoc.createElement("button");
-      pb.className = draft.activeSourceId === p.id && !this.settingsAddingProvider
-        ? "lector-ann-filter-pill active"
-        : "lector-ann-filter-pill";
-      if (p.apiKey && p.apiKey.trim()) {
-        const dot = rDoc.createElement("span");
-        dot.className = "lector-provider-dot";
-        pb.appendChild(dot);
-      }
-      const lbl = rDoc.createElement("span");
-      lbl.textContent = p.name;
-      pb.appendChild(lbl);
-      pb.onclick = () => {
-        draft.activeSourceId = p.id;
-        this.settingsAddingProvider = false;
-        this.settingsKeyVisible = false;
-        this.settingsModelSearch = "";
-        this.settingsProviderStatus = "";
-        saveBackendConfig(draft);
-        this.renderAskPanelContent(false);
-      };
-      sourceRow.appendChild(pb);
-    }
-
-    const addProvBtn = rDoc.createElement("button");
-    addProvBtn.className = this.settingsAddingProvider ? "lector-ann-filter-pill active" : "lector-ann-filter-pill";
-    addProvBtn.textContent = "+ 添加";
-    addProvBtn.onclick = () => {
-      this.settingsAddingProvider = !this.settingsAddingProvider;
-      this.settingsProviderStatus = "";
+    body.querySelector("#lbtn-tog-scenes").onclick = () => {
+      this.defaultsShowScenes = !this.defaultsShowScenes;
       this.renderAskPanelContent(false);
     };
-    sourceRow.appendChild(addProvBtn);
-    srcBlock.appendChild(sourceRow);
 
-    if (this.settingsAddingProvider) {
-      const nameInput = rDoc.createElement("input");
-      nameInput.className = "lector-field-input";
-      nameInput.placeholder = "服务商名称";
+    if (this.defaultsShowScenes) {
+      body.querySelector("#lsel-trans").onclick = (e) => {
+        e.stopPropagation();
+        this.openLectorPopover(
+          {
+            id: "m-trans",
+            kind: "model",
+            align: "left",
+            placement: "bottom",
+            current: d.translationModel,
+            includeFollow: true,
+            withEffort: true,
+            effortValue: resolveEffectiveSceneEffort(cfg, "translation"),
+            onEffort: (ev) => updateDefaults((def) => { def.translationEffort = ev; }),
+            onSelect: (v) => updateDefaults((def) => {
+              def.translationModel = v;
+              if (v === "follow_default") def.translationEffort = "follow_default";
+            })
+          },
+          e.currentTarget
+        );
+      };
 
-      const urlInput = rDoc.createElement("input");
-      urlInput.className = "lector-field-input";
-      urlInput.placeholder = "接口地址";
+      body.querySelector("#lsel-strat").onclick = (e) => {
+        e.stopPropagation();
+        this.openLectorPopover(
+          {
+            id: "m-strat",
+            kind: "strategy",
+            align: "left",
+            placement: "bottom",
+            current: d.translationStrategy,
+            onSelect: (v) => updateDefaults((def) => { def.translationStrategy = v; })
+          },
+          e.currentTarget
+        );
+      };
 
-      const createRow = rDoc.createElement("div");
-      createRow.style.cssText = "display:flex;gap:8px;align-items:center;";
+      body.querySelector("#lsel-ask").onclick = (e) => {
+        e.stopPropagation();
+        this.openLectorPopover(
+          {
+            id: "m-ask",
+            kind: "model",
+            align: "left",
+            placement: "bottom",
+            current: d.askModel,
+            includeFollow: true,
+            withEffort: true,
+            effortValue: resolveEffectiveSceneEffort(cfg, "ask"),
+            onEffort: (ev) => updateDefaults((def) => { def.askEffort = ev; }),
+            onSelect: (v) => updateDefaults((def) => {
+              def.askModel = v;
+              if (v === "follow_default") def.askEffort = "follow_default";
+            })
+          },
+          e.currentTarget
+        );
+      };
 
-      const confirmAdd = rDoc.createElement("button");
-      confirmAdd.className = "lector-btn lector-btn-primary";
-      confirmAdd.style.cssText = "padding:5px 12px;font-size:12px;";
-      confirmAdd.textContent = "创建";
-      confirmAdd.onclick = () => {
-        const n = nameInput.value.trim();
-        const u = urlInput.value.trim();
-        if (!n) return;
-        const newId = `custom_${Date.now()}`;
-        draft.providers.push({
-          id: newId,
-          name: n,
-          baseUrl: u,
-          apiKey: "",
-          enabledModels: [],
-          fetchedModels: [],
-          isBuiltin: false
-        });
-        draft.activeSourceId = newId;
-        this.settingsAddingProvider = false;
-        this.settingsProviderStatus = "";
-        saveBackendConfig(draft);
+      body.querySelector("#lsel-cls").onclick = (e) => {
+        e.stopPropagation();
+        this.openLectorPopover(
+          {
+            id: "m-cls",
+            kind: "model",
+            align: "left",
+            placement: "bottom",
+            current: d.classifyModel,
+            includeFollow: true,
+            withEffort: true,
+            effortValue: resolveEffectiveSceneEffort(cfg, "classify"),
+            onEffort: (ev) => updateDefaults((def) => { def.classifyEffort = ev; }),
+            onSelect: (v) => updateDefaults((def) => {
+              def.classifyModel = v;
+              if (v === "follow_default") def.classifyEffort = "follow_default";
+            })
+          },
+          e.currentTarget
+        );
+      };
+    }
+
+    main.append(header, body);
+  }
+
+  // MARK: - Sidebar View 6: 关于 (Inline Version Update Pill + One-Click Upgrade)
+
+  buildAboutSidebarView(rDoc, main) {
+    const hasUpd = !!this.updateInfo?.hasUpdate;
+    const latestVer = this.updateInfo?.latestVersion || PLUGIN_VERSION;
+
+    const header = rDoc.createElement("div");
+    header.className = "h-[42px] shrink-0 px-4 border-b border-lector-hairline flex items-center justify-between gap-2";
+    header.innerHTML = `
+      <span class="text-[13px] font-semibold">关于</span>
+      <button id="la-close" class="${LECTOR_CLS.btnIcon}" title="关闭 (Esc)">${LECTOR_SVG.close}</button>
+    `;
+    header.querySelector("#la-close").onclick = () => this.closeAskPanel();
+
+    const body = rDoc.createElement("div");
+    body.className = "flex-1 overflow-y-auto px-4 py-1";
+    body.innerHTML = `
+      <div class="py-3 border-b border-lector-hairline flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2 min-w-0 flex-wrap">
+          <span class="text-[13px] shrink-0">当前版本</span>
+          <span class="font-mono-code text-[12px] text-lector-muted">v${escapeHtml(PLUGIN_VERSION)}</span>
+          ${hasUpd
+            ? `<span class="inline-flex items-center px-1.5 py-0.5 rounded-[6px] bg-lector-accent-soft text-lector-accent text-[11px] font-medium whitespace-nowrap">v${escapeHtml(latestVer)} 可用</span>`
+            : (this.updateStatusMsg ? `<span class="text-[11.5px] text-lector-muted">${escapeHtml(this.updateStatusMsg)}</span>` : "")}
+        </div>
+        <div class="flex items-center gap-1.5 shrink-0">
+          ${hasUpd
+            ? `<button id="la-install" class="${LECTOR_CLS.btnSoft} text-lector-accent" ${this.updateInstalling ? "disabled" : ""}>${this.updateInstalling ? "升级中..." : "一键升级"}</button>`
+            : `<button id="la-check" class="${LECTOR_CLS.btnSoft}" ${this.updateChecking ? "disabled" : ""}>${this.updateChecking ? "检查中..." : "检查更新"}</button>`}
+        </div>
+      </div>
+
+      <div class="py-3 border-b border-lector-hairline flex items-center justify-between gap-3">
+        <span class="text-[13px]">项目仓库</span>
+        <a id="la-repo" href="${escapeHtml(REPO_URL)}" class="font-mono-code text-[12px] text-lector-secondary hover:text-lector-text no-underline cursor-pointer">DikkooXie/lector</a>
+      </div>
+
+      <div class="py-3 border-b border-lector-hairline flex items-center justify-between gap-3">
+        <span class="text-[13px]">许可证</span>
+        <span class="font-mono-code text-[12px] text-lector-muted">MIT</span>
+      </div>
+    `;
+
+    const chkBtn = body.querySelector("#la-check");
+    if (chkBtn) chkBtn.onclick = () => this.checkPluginUpdatesManually();
+    const instBtn = body.querySelector("#la-install");
+    if (instBtn) instBtn.onclick = () => this.triggerOneClickPluginUpgrade();
+    body.querySelector("#la-repo").onclick = (e) => {
+      e.preventDefault();
+      openExternalURL(REPO_URL);
+    };
+
+    main.append(header, body);
+  }
+
+  // MARK: - Sidebar View 2: 注释 (Flat Hairline Status Strip + List + Style Rules)
+
+  buildNotesStatusStrip(rDoc, scan) {
+    const cfg = loadBackendConfig();
+    const hasModels = this.availableModels.length > 0;
+    const clsKey = resolveEffectiveSceneModelKey(cfg, "classify");
+
+    if (this.readoptBusyMsg) {
+      const bar = rDoc.createElement("div");
+      bar.className = "px-4 py-2 border-b border-lector-hairline flex items-center justify-between gap-2 text-[12px] shrink-0";
+      bar.innerHTML = `
+        <div class="inline-flex items-center gap-2 min-w-0">
+          <span class="w-1.5 h-1.5 rounded-full bg-lector-accent animate-pulse shrink-0"></span>
+          <span class="l-shimmer-text font-medium truncate">${escapeHtml(this.readoptBusyMsg)}</span>
+        </div>
+        <button id="lns-stop" class="${LECTOR_CLS.btnGhost} h-[22px] px-1.5 text-[11.5px]">停止</button>
+      `;
+      bar.querySelector("#lns-stop").onclick = () => { this.readoptCancelled = true; };
+      return bar;
+    }
+
+    if (this.readoptErrorObj) {
+      const info = formatLectorErrorSummary(this.readoptErrorObj);
+      const progressText = this.readoptTotalCount > 0 && this.readoptDoneCount > 0
+        ? `归类中断（已保留 ${this.readoptDoneCount}/${this.readoptTotalCount}）· `
+        : "注释归类失败 · ";
+      const bar = rDoc.createElement("div");
+      bar.className = "px-4 py-2 border-b border-lector-hairline flex items-center justify-between gap-2 text-[12px] shrink-0";
+      bar.innerHTML = `
+        <div class="inline-flex items-center gap-2 min-w-0">
+          <span class="w-1.5 h-1.5 rounded-full bg-lector-danger shrink-0"></span>
+          <span class="text-lector-secondary truncate" title="${escapeHtml(info.rawDetail)}">${escapeHtml(progressText + info.title)}</span>
+        </div>
+        <div class="inline-flex items-center gap-0.5 shrink-0">
+          ${info.isUnconfigured || info.isAuth
+            ? `<button id="lns-cfg" class="${LECTOR_CLS.btnGhost} h-[22px] px-1.5 text-[11.5px] text-lector-accent">去配置</button>`
+            : `<button id="lns-retry" class="${LECTOR_CLS.btnGhost} h-[22px] px-1.5 text-[11.5px] text-lector-text">${this.readoptDoneCount > 0 ? "继续" : "重试"}</button>`}
+          ${!info.isUnconfigured ? `<button id="lns-sw" class="${LECTOR_CLS.btnGhost} h-[22px] px-1.5 text-[11.5px]"><span>换模型</span>${LECTOR_SVG.chevron}</button>` : ""}
+        </div>
+      `;
+      const cfgB = bar.querySelector("#lns-cfg");
+      if (cfgB) cfgB.onclick = () => {
+        this.saveSidebarMode("providers");
         this.renderAskPanelContent(false);
+        if (info.providerId) this.openProviderModal(info.providerId);
       };
-
-      const cancelAdd = rDoc.createElement("button");
-      cancelAdd.className = "lector-btn";
-      cancelAdd.style.cssText = "padding:5px 10px;font-size:12px;";
-      cancelAdd.textContent = "取消";
-      cancelAdd.onclick = () => {
-        this.settingsAddingProvider = false;
-        this.renderAskPanelContent(false);
-      };
-
-      createRow.append(confirmAdd, cancelAdd);
-      srcBlock.append(makeField("名称", nameInput), makeField("Base URL", urlInput), createRow);
-    } else if (draft.activeSourceId === "agy" || draft.activeSourceId === "codex") {
-      // CLI Source Detail Card
-      const cliId = draft.activeSourceId;
-      const def = BUILTIN_CLI_SOURCES[cliId];
-      const cliSrc = draft.cliSources[cliId];
-      const snap = getCLIDetectSnapshot(cliId);
-
-      // Policy & Scope Notice
-      const notice = rDoc.createElement("div");
-      notice.className = "lector-policy-note";
-      notice.textContent = def.policyNotice;
-      srcBlock.appendChild(notice);
-
-      // Enable toggle + detected status
-      const toggleRow = rDoc.createElement("div");
-      toggleRow.className = "lector-toggle-row";
-      const leftToggle = rDoc.createElement("label");
-      leftToggle.style.cssText = "display:inline-flex;align-items:center;gap:7px;cursor:pointer;font-weight:500;";
-      const chk = rDoc.createElement("input");
-      chk.type = "checkbox";
-      chk.checked = !!cliSrc.enabled;
-      chk.onchange = () => {
-        cliSrc.enabled = chk.checked;
-        saveBackendConfig(draft);
-        this.modelsLoaded = false;
-        this.loadAvailableModels(true);
-      };
-      const chkTxt = rDoc.createElement("span");
-      chkTxt.textContent = `启用 ${def.name}`;
-      leftToggle.append(chk, chkTxt);
-
-      const stateTag = rDoc.createElement("span");
-      stateTag.style.cssText = `font-size:11.5px;color:${snap.found ? "#059669" : "#9CA3AF"};`;
-      stateTag.textContent = snap.found ? "已检测到本机命令" : (snap.checked ? "未检测到命令" : "检测中");
-      toggleRow.append(leftToggle, stateTag);
-      srcBlock.appendChild(toggleRow);
-
-      // Executable path
-      const pathInput = rDoc.createElement("input");
-      pathInput.className = "lector-field-input";
-      pathInput.placeholder = "留空自动检测";
-      pathInput.value = cliSrc.binaryPath || "";
-      pathInput.onchange = () => {
-        cliSrc.binaryPath = pathInput.value.trim();
-        saveBackendConfig(draft);
-        this.modelsLoaded = false;
-        this.loadAvailableModels(true);
-      };
-      srcBlock.appendChild(makeField(snap.path ? `命令路径（当前：${snap.path}）` : "命令路径", pathInput));
-
-      // Action buttons: 检测环境 / 测试连接 / 刷新模型 (for agy)
-      const actRow = rDoc.createElement("div");
-      actRow.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;align-items:center;";
-
-      const detectBtn = rDoc.createElement("button");
-      detectBtn.className = "lector-btn";
-      detectBtn.style.cssText = "padding:5px 10px;font-size:12px;";
-      detectBtn.textContent = "检测环境";
-      detectBtn.onclick = async () => {
-        cliSrc.binaryPath = pathInput.value.trim();
-        saveBackendConfig(draft);
-        const res = await detectCLIBinary(cliId, cliSrc.binaryPath, true);
-        this.settingsProviderStatus = res.found
-          ? `检测到可执行文件：${res.path}`
-          : `未找到 ${def.binaryName}，请确认已安装或手动填入路径`;
-        this.modelsLoaded = false;
-        await this.loadAvailableModels(false);
-        this.renderAskPanelContent(false);
-      };
-      actRow.appendChild(detectBtn);
-
-      if (cliId === "agy") {
-        const refreshModelsBtn = rDoc.createElement("button");
-        refreshModelsBtn.className = "lector-btn";
-        refreshModelsBtn.style.cssText = "padding:5px 10px;font-size:12px;";
-        refreshModelsBtn.disabled = this.settingsFetchingModels;
-        if (this.settingsFetchingModels) {
-          refreshModelsBtn.appendChild(this.buildButtonSpinner(rDoc));
-        } else {
-          refreshModelsBtn.textContent = "拉取模型";
-        }
-        refreshModelsBtn.onclick = async () => {
-          cliSrc.binaryPath = pathInput.value.trim();
-          saveBackendConfig(draft);
-          this.settingsFetchingModels = true;
-          this.settingsProviderStatus = "正在执行 agy models";
-          this.renderAskPanelContent(false);
-          try {
-            const fams = await fetchAgyModelsFromCLI(cliSrc);
-            if (fams.length) {
-              cliSrc.enabledModels = fams;
-              saveBackendConfig(draft);
-              this.modelsLoaded = false;
-              await this.loadAvailableModels(false);
-              this.settingsProviderStatus = `已同步 ${fams.length} 个模型族`;
-            } else {
-              this.settingsProviderStatus = "未解析到可用模型";
-            }
-          } catch (err) {
-            this.settingsProviderStatus = `拉取失败：${err.message || "未知错误"}`;
-          } finally {
-            this.settingsFetchingModels = false;
-            this.renderAskPanelContent(false);
-          }
-        };
-        actRow.appendChild(refreshModelsBtn);
-      }
-
-      const testCliBtn = rDoc.createElement("button");
-      testCliBtn.className = "lector-btn lector-btn-primary";
-      testCliBtn.style.cssText = "padding:5px 10px;font-size:12px;";
-      testCliBtn.disabled = this.settingsTestingProvider;
-      if (this.settingsTestingProvider) {
-        testCliBtn.appendChild(this.buildButtonSpinner(rDoc));
-      } else {
-        testCliBtn.textContent = "测试调用";
-      }
-      testCliBtn.onclick = async () => {
-        cliSrc.binaryPath = pathInput.value.trim();
-        saveBackendConfig(draft);
-        this.settingsTestingProvider = true;
-        this.settingsProviderStatus = `正在测试 ${def.name}`;
-        this.renderAskPanelContent(false);
-        try {
-          const testModel = cliSrc.enabledModels[0] || def.defaultModels[0];
-          const reply = cliId === "agy"
-            ? await callAntigravityCLI(cliSrc, "Reply with OK only.", "Ping", testModel, "low")
-            : await callCodexCLI(cliSrc, "Reply with OK only.", "Ping", testModel, "low");
-          this.settingsProviderStatus = `调用成功：${reply.slice(0, 28)}`;
-        } catch (err) {
-          this.settingsProviderStatus = err.message || "调用失败";
-        } finally {
-          this.settingsTestingProvider = false;
-          this.renderAskPanelContent(false);
-        }
-      };
-      actRow.appendChild(testCliBtn);
-      srcBlock.appendChild(actRow);
-
-      if (this.settingsProviderStatus) {
-        const sLine = rDoc.createElement("div");
-        const isErr = /失败|未找到|未检测到|未解析/.test(this.settingsProviderStatus);
-        const isOk = /成功|检测到|已同步/.test(this.settingsProviderStatus);
-        sLine.style.cssText = `font-size:11.5px;line-height:1.45;color:${isErr ? "#DC2626" : isOk ? "#059669" : "inherit"};`;
-        sLine.textContent = this.settingsProviderStatus;
-        srcBlock.appendChild(sLine);
-      }
-
-      // Enabled CLI models chips + manual add
-      const enabledGroup = rDoc.createElement("div");
-      enabledGroup.className = "lector-field-group";
-      const enabledLabel = rDoc.createElement("span");
-      enabledLabel.className = "lector-field-label";
-      enabledLabel.textContent = `已启用模型 (${cliSrc.enabledModels.length})`;
-      enabledGroup.appendChild(enabledLabel);
-
-      const chipRow = rDoc.createElement("div");
-      chipRow.className = "lector-tag-row";
-      for (const mId of cliSrc.enabledModels) {
-        const chip = rDoc.createElement("span");
-        chip.className = "lector-tag-chip";
-        const meta = cliId === "agy"
-          ? AGY_MODEL_FAMILIES.find((x) => x.id === mId)
-          : CODEX_DEFAULT_MODELS.find((x) => x.id === mId);
-        const t = rDoc.createElement("span");
-        t.textContent = meta ? meta.name : mId;
-        const del = rDoc.createElement("button");
-        del.className = "lector-tag-del";
-        del.textContent = "×";
-        del.onclick = () => {
-          cliSrc.enabledModels = cliSrc.enabledModels.filter((x) => x !== mId);
-          saveBackendConfig(draft);
-          this.modelsLoaded = false;
-          this.loadAvailableModels(false);
-          this.renderAskPanelContent(false);
-        };
-        chip.append(t, del);
-        chipRow.appendChild(chip);
-      }
-      enabledGroup.appendChild(chipRow);
-
-      const manualWrap = rDoc.createElement("div");
-      manualWrap.className = "lector-input-with-btn";
-      manualWrap.style.marginTop = "4px";
-      const manualInput = rDoc.createElement("input");
-      manualInput.className = "lector-field-input";
-      manualInput.placeholder = "手动添加模型";
-      const manualBtn = rDoc.createElement("button");
-      manualBtn.className = "lector-btn";
-      manualBtn.style.cssText = "padding:5px 9px;flex-shrink:0;";
-      manualBtn.textContent = "添加";
-      const doManualAdd = () => {
-        const val = manualInput.value.trim();
-        if (!val) return;
-        if (!cliSrc.enabledModels.includes(val)) {
-          cliSrc.enabledModels.push(val);
-          saveBackendConfig(draft);
-          this.modelsLoaded = false;
-          this.loadAvailableModels(false);
-          this.renderAskPanelContent(false);
-        }
-      };
-      manualBtn.onclick = doManualAdd;
-      manualInput.onkeydown = (ev) => {
-        if (ev.key === "Enter") { ev.preventDefault(); doManualAdd(); }
-      };
-      manualWrap.append(manualInput, manualBtn);
-      enabledGroup.appendChild(manualWrap);
-      srcBlock.appendChild(enabledGroup);
-    } else {
-      // API Provider Detail Card
-      const curProvider = getProviderById(draft, draft.activeSourceId) || draft.providers[0];
-
-      if (!curProvider.isBuiltin) {
-        const customHead = rDoc.createElement("div");
-        customHead.style.cssText = "display:flex;align-items:center;justify-content:space-between;";
-        const cn = rDoc.createElement("span");
-        cn.style.cssText = "font-size:12px;font-weight:600;";
-        cn.textContent = curProvider.name;
-        const delProvBtn = rDoc.createElement("button");
-        delProvBtn.className = "lector-btn";
-        delProvBtn.style.cssText = "padding:2px 7px;font-size:11px;color:#DC2626;";
-        delProvBtn.textContent = "删除";
-        delProvBtn.onclick = () => {
-          draft.providers = draft.providers.filter((x) => x.id !== curProvider.id);
-          draft.activeSourceId = "agy";
-          saveBackendConfig(draft);
-          this.modelsLoaded = false;
-          this.loadAvailableModels(false);
-          this.renderAskPanelContent(false);
-        };
-        customHead.append(cn, delProvBtn);
-        srcBlock.appendChild(customHead);
-      }
-
-      const keyWrap = rDoc.createElement("div");
-      keyWrap.className = "lector-input-with-btn";
-      const apiKeyInput = rDoc.createElement("input");
-      apiKeyInput.className = "lector-field-input";
-      apiKeyInput.type = this.settingsKeyVisible ? "text" : "password";
-      apiKeyInput.placeholder = "粘贴 API Key";
-      apiKeyInput.value = curProvider.apiKey || "";
-
-      const eyeBtn = rDoc.createElement("button");
-      eyeBtn.className = "lector-btn";
-      eyeBtn.style.cssText = "padding:5px 7px;flex-shrink:0;";
-      eyeBtn.title = this.settingsKeyVisible ? "隐藏" : "显示";
-      eyeBtn.innerHTML = this.settingsKeyVisible
-        ? `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94"/><path d="M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19"/><line x1="1" y1="1" x2="23" y2="23"/></svg>`
-        : `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>`;
-      eyeBtn.onclick = () => {
-        curProvider.apiKey = apiKeyInput.value.trim();
-        saveBackendConfig(draft);
-        this.settingsKeyVisible = !this.settingsKeyVisible;
-        this.renderAskPanelContent(false);
-      };
-      keyWrap.append(apiKeyInput, eyeBtn);
-
-      const baseUrlInput = rDoc.createElement("input");
-      baseUrlInput.className = "lector-field-input";
-      baseUrlInput.placeholder = "接口地址";
-      baseUrlInput.value = curProvider.baseUrl || "";
-
-      const commitProviderInputs = () => {
-        curProvider.apiKey = apiKeyInput.value.trim();
-        curProvider.baseUrl = baseUrlInput.value.trim();
-        saveBackendConfig(draft);
-        this.modelsLoaded = false;
-        this.loadAvailableModels(false);
-      };
-      apiKeyInput.onchange = () => commitProviderInputs();
-      baseUrlInput.onchange = () => commitProviderInputs();
-
-      const actRow = rDoc.createElement("div");
-      actRow.style.cssText = "display:flex;flex-wrap:wrap;gap:6px;align-items:center;";
-
-      const fetchModelsBtn = rDoc.createElement("button");
-      fetchModelsBtn.className = "lector-btn lector-btn-primary";
-      fetchModelsBtn.style.cssText = "padding:5px 10px;font-size:12px;";
-      fetchModelsBtn.disabled = this.settingsFetchingModels;
-      if (this.settingsFetchingModels) {
-        fetchModelsBtn.appendChild(this.buildButtonSpinner(rDoc));
-      } else {
-        fetchModelsBtn.textContent = "获取模型";
-      }
-      fetchModelsBtn.onclick = async () => {
-        commitProviderInputs();
-        this.settingsFetchingModels = true;
-        this.settingsProviderStatus = "正在从接口拉取模型列表";
-        this.renderAskPanelContent(false);
-        try {
-          const ids = await fetchProviderModelsFromAPI(curProvider);
-          curProvider.fetchedModels = ids;
-          saveBackendConfig(draft);
-          this.settingsProviderStatus = ids.length
-            ? `已获取 ${ids.length} 个模型，可在下方勾选启用`
-            : "接口返回为空，可手动添加模型名";
-        } catch (err) {
-          this.settingsProviderStatus = err.message || "获取模型失败";
-        } finally {
-          this.settingsFetchingModels = false;
-          this.renderAskPanelContent(false);
-        }
-      };
-
-      const testBtn = rDoc.createElement("button");
-      testBtn.className = "lector-btn";
-      testBtn.style.cssText = "padding:5px 10px;font-size:12px;";
-      testBtn.disabled = this.settingsTestingProvider;
-      if (this.settingsTestingProvider) {
-        testBtn.appendChild(this.buildButtonSpinner(rDoc));
-      } else {
-        testBtn.textContent = "测试连接";
-      }
-      testBtn.onclick = async () => {
-        commitProviderInputs();
-        this.settingsTestingProvider = true;
-        this.settingsProviderStatus = "正在测试连接";
-        this.renderAskPanelContent(false);
-        try {
-          const testModel = curProvider.enabledModels[0] || curProvider.fetchedModels[0] || "";
-          const reply = await callDirectChatCompletion(curProvider, "Reply with OK only.", "Ping", testModel);
-          this.settingsProviderStatus = `连接成功：${reply.slice(0, 28)}`;
-        } catch (err) {
-          this.settingsProviderStatus = err.message || "连接失败";
-        } finally {
-          this.settingsTestingProvider = false;
-          this.renderAskPanelContent(false);
-        }
-      };
-
-      const saveBtn = rDoc.createElement("button");
-      saveBtn.className = "lector-btn";
-      saveBtn.style.cssText = "padding:5px 10px;font-size:12px;";
-      saveBtn.textContent = "保存";
-      saveBtn.onclick = () => {
-        commitProviderInputs();
-        this.settingsProviderStatus = `已保存 ${curProvider.name} 配置`;
-        if (this.currentErrorMsg) {
-          this.currentErrorMsg = null;
-          this.retranslateCurrent();
-        }
-        this.renderAskPanelContent(false);
-      };
-
-      actRow.append(fetchModelsBtn, testBtn, saveBtn);
-      srcBlock.append(makeField("API Key", keyWrap), makeField("Base URL", baseUrlInput), actRow);
-
-      if (this.settingsProviderStatus) {
-        const sLine = rDoc.createElement("div");
-        const isErr = /失败|未配置|请先/.test(this.settingsProviderStatus);
-        const isOk = /成功|已获取|已保存/.test(this.settingsProviderStatus);
-        sLine.style.cssText = `font-size:11.5px;line-height:1.45;color:${isErr ? "#DC2626" : isOk ? "#059669" : "inherit"};`;
-        sLine.textContent = this.settingsProviderStatus;
-        srcBlock.appendChild(sLine);
-      }
-
-      const enabledGroup = rDoc.createElement("div");
-      enabledGroup.className = "lector-field-group";
-      const enabledLabel = rDoc.createElement("span");
-      enabledLabel.className = "lector-field-label";
-      enabledLabel.textContent = `已启用模型 (${curProvider.enabledModels.length})`;
-      enabledGroup.appendChild(enabledLabel);
-
-      const chipRow = rDoc.createElement("div");
-      chipRow.className = "lector-tag-row";
-      if (!curProvider.enabledModels.length) {
-        const noneTxt = rDoc.createElement("span");
-        noneTxt.className = "lector-muted";
-        noneTxt.style.fontSize = "11.5px";
-        noneTxt.textContent = "暂未启用模型，点击「获取模型」或手动添加";
-        chipRow.appendChild(noneTxt);
-      } else {
-        for (const mId of curProvider.enabledModels) {
-          const chip = rDoc.createElement("span");
-          chip.className = "lector-tag-chip";
-          const t = rDoc.createElement("span");
-          t.textContent = mId;
-          const del = rDoc.createElement("button");
-          del.className = "lector-tag-del";
-          del.textContent = "×";
-          del.onclick = () => {
-            curProvider.enabledModels = curProvider.enabledModels.filter((x) => x !== mId);
-            saveBackendConfig(draft);
-            this.modelsLoaded = false;
-            this.loadAvailableModels(false);
-            this.renderAskPanelContent(false);
-          };
-          chip.append(t, del);
-          chipRow.appendChild(chip);
-        }
-      }
-      enabledGroup.appendChild(chipRow);
-
-      const manualWrap = rDoc.createElement("div");
-      manualWrap.className = "lector-input-with-btn";
-      manualWrap.style.marginTop = "4px";
-      const manualInput = rDoc.createElement("input");
-      manualInput.className = "lector-field-input";
-      manualInput.placeholder = "手动添加模型";
-      const manualBtn = rDoc.createElement("button");
-      manualBtn.className = "lector-btn";
-      manualBtn.style.cssText = "padding:5px 9px;flex-shrink:0;";
-      manualBtn.textContent = "添加";
-      const doManualAdd = () => {
-        const val = manualInput.value.trim();
-        if (!val) return;
-        if (!curProvider.enabledModels.includes(val)) {
-          curProvider.enabledModels.push(val);
-          saveBackendConfig(draft);
-          this.modelsLoaded = false;
-          this.loadAvailableModels(false);
-          this.renderAskPanelContent(false);
-        }
-      };
-      manualBtn.onclick = doManualAdd;
-      manualInput.onkeydown = (ev) => {
-        if (ev.key === "Enter") { ev.preventDefault(); doManualAdd(); }
-      };
-      manualWrap.append(manualInput, manualBtn);
-      enabledGroup.appendChild(manualWrap);
-      srcBlock.appendChild(enabledGroup);
-
-      if (curProvider.fetchedModels.length > 0) {
-        const catGroup = rDoc.createElement("div");
-        catGroup.className = "lector-field-group";
-        const catLabel = rDoc.createElement("span");
-        catLabel.className = "lector-field-label";
-        catLabel.textContent = `接口可用模型 (${curProvider.fetchedModels.length})`;
-        catGroup.appendChild(catLabel);
-
-        const searchInput = rDoc.createElement("input");
-        searchInput.className = "lector-field-input";
-        searchInput.placeholder = "搜索模型";
-        searchInput.value = this.settingsModelSearch || "";
-
-        const listBox = rDoc.createElement("div");
-        listBox.className = "lector-model-catalog-list";
-
-        const renderCatalogRows = () => {
-          listBox.innerHTML = "";
-          const kw = (this.settingsModelSearch || "").trim().toLowerCase();
-          const filtered = kw
-            ? curProvider.fetchedModels.filter((m) => m.toLowerCase().includes(kw))
-            : curProvider.fetchedModels;
-
-          if (!filtered.length) {
-            const empty = rDoc.createElement("div");
-            empty.className = "lector-muted";
-            empty.style.cssText = "padding:10px;text-align:center;font-size:11.5px;";
-            empty.textContent = "无匹配模型";
-            listBox.appendChild(empty);
-            return;
-          }
-
-          const maxRender = Math.min(filtered.length, 120);
-          for (let i = 0; i < maxRender; i++) {
-            const mId = filtered[i];
-            const isChecked = curProvider.enabledModels.includes(mId);
-            const row = rDoc.createElement("button");
-            row.className = isChecked ? "lector-model-catalog-row checked" : "lector-model-catalog-row";
-
-            const box = rDoc.createElement("span");
-            box.className = isChecked ? "lector-check-box checked" : "lector-check-box";
-            if (isChecked) {
-              box.innerHTML = `<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5L6.5 11.5L12.5 4.5"/></svg>`;
-            }
-
-            const nameEl = rDoc.createElement("span");
-            nameEl.style.cssText = "flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;";
-            nameEl.title = mId;
-            nameEl.textContent = mId;
-
-            row.append(box, nameEl);
-            row.onclick = () => {
-              if (curProvider.enabledModels.includes(mId)) {
-                curProvider.enabledModels = curProvider.enabledModels.filter((x) => x !== mId);
-              } else {
-                curProvider.enabledModels.push(mId);
+      const retryB = bar.querySelector("#lns-retry");
+      if (retryB) retryB.onclick = () => this.readoptPaperAnnotations(true);
+      const swB = bar.querySelector("#lns-sw");
+      if (swB) {
+        swB.onclick = (e) => {
+          e.stopPropagation();
+          this.openLectorPopover(
+            {
+              id: "ns-sw",
+              kind: "model",
+              align: "right",
+              placement: "bottom",
+              current: clsKey,
+              withEffort: true,
+              effortValue: resolveEffectiveSceneEffort(cfg, "classify"),
+              onEffort: (ev) => {
+                const n = loadBackendConfig();
+                n.defaults.classifyEffort = ev;
+                saveBackendConfig(n);
+              },
+              onSelect: (v) => {
+                const n = loadBackendConfig();
+                n.defaults.classifyModel = v;
+                saveBackendConfig(n);
+                this.syncCatalogFromConfig(n);
+                this.readoptPaperAnnotations(true);
               }
-              saveBackendConfig(draft);
-              this.modelsLoaded = false;
-              this.loadAvailableModels(false);
-              this.renderAskPanelContent(false);
-            };
-            listBox.appendChild(row);
-          }
-
-          if (filtered.length > maxRender) {
-            const more = rDoc.createElement("div");
-            more.className = "lector-muted";
-            more.style.cssText = "padding:6px;text-align:center;font-size:11px;";
-            more.textContent = `仅展示前 ${maxRender} 项，请用关键词筛选`;
-            listBox.appendChild(more);
-          }
+            },
+            e.currentTarget
+          );
         };
-
-        searchInput.oninput = () => {
-          this.settingsModelSearch = searchInput.value;
-          renderCatalogRows();
-        };
-
-        renderCatalogRows();
-        catGroup.append(searchInput, listBox);
-        srcBlock.appendChild(catGroup);
       }
+      return bar;
     }
 
-    view.appendChild(srcBlock);
-
-    // 3. Version & Active Update Block
-    const updateBlock = rDoc.createElement("div");
-    updateBlock.className = "lector-style-block";
-
-    const uHead = rDoc.createElement("div");
-    uHead.className = "lector-style-heading";
-    uHead.innerHTML = `<span>版本与更新</span><span class="lector-muted" style="font-weight:400;font-size:11.5px;">v${PLUGIN_VERSION}</span>`;
-    updateBlock.appendChild(uHead);
-
-    if (this.updateChecking || this.updateInstalling) {
-      const busyRow = rDoc.createElement("div");
-      busyRow.className = "lector-loading-row";
-      const d = rDoc.createElement("span");
-      d.className = "lector-loading-dot";
-      const txt = rDoc.createElement("span");
-      txt.className = "lector-shimmer-text";
-      txt.textContent = this.updateInstalling
-        ? `正在升级至 v${this.updateInfo?.latestVersion || ""}`
-        : "正在检查更新";
-      busyRow.append(d, txt);
-      updateBlock.appendChild(busyRow);
-    } else {
-      const uActions = rDoc.createElement("div");
-      uActions.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;align-items:center;";
-
-      if (this.updateInfo?.hasUpdate) {
-        const upgradeBtn = rDoc.createElement("button");
-        upgradeBtn.className = "lector-btn lector-btn-primary";
-        upgradeBtn.style.cssText = "padding:5px 12px;font-size:12px;";
-        upgradeBtn.textContent = `一键更新至 v${this.updateInfo.latestVersion}`;
-        upgradeBtn.onclick = () => this.triggerOneClickPluginUpgrade();
-        uActions.appendChild(upgradeBtn);
-      }
-
-      const checkBtn = rDoc.createElement("button");
-      checkBtn.className = "lector-btn";
-      checkBtn.style.cssText = "padding:5px 10px;font-size:12px;";
-      checkBtn.textContent = "检查更新";
-      checkBtn.onclick = () => this.checkPluginUpdatesManually();
-      uActions.appendChild(checkBtn);
-
-      const relBtn = rDoc.createElement("button");
-      relBtn.className = "lector-btn";
-      relBtn.style.cssText = "padding:5px 10px;font-size:12px;";
-      relBtn.textContent = "发布页";
-      relBtn.onclick = () => {
-        try { Zotero.launchURL(RELEASES_PAGE_URL); } catch (_) {}
+    if (this.modelsLoaded && !hasModels && scan.unmanaged.length > 0) {
+      const bar = rDoc.createElement("div");
+      bar.className = "px-4 py-2 border-b border-lector-hairline flex items-center justify-between gap-2 text-[12px] shrink-0";
+      bar.innerHTML = `
+        <span class="text-lector-muted truncate">配置模型后可使用 AI 自动归类</span>
+        <button id="lns-go-prov" class="${LECTOR_CLS.btnGhost} h-[22px] px-1.5 text-[11.5px] text-lector-accent">去配置</button>
+      `;
+      bar.querySelector("#lns-go-prov").onclick = () => {
+        this.saveSidebarMode("providers");
+        this.renderAskPanelContent(false);
       };
-      uActions.appendChild(relBtn);
-
-      updateBlock.appendChild(uActions);
+      return bar;
     }
 
-    if (this.updateStatusMsg && !this.updateChecking && !this.updateInstalling) {
-      const uStatus = rDoc.createElement("div");
-      const isErr = this.updateStatusMsg.includes("失败");
-      const isGood = this.updateStatusMsg.includes("发现") || this.updateStatusMsg.includes("已更新") || this.updateStatusMsg.includes("最新");
-      uStatus.style.cssText = `font-size:12px;line-height:1.45;color:${isErr ? "#DC2626" : isGood ? "#059669" : "inherit"};`;
-      uStatus.textContent = this.updateStatusMsg;
-      updateBlock.appendChild(uStatus);
+    if (this.readoptStatusMsg) {
+      const bar = rDoc.createElement("div");
+      bar.className = "px-4 py-2 border-b border-lector-hairline flex items-center justify-between gap-2 text-[12px] shrink-0";
+      bar.innerHTML = `<span class="text-lector-live truncate">${escapeHtml(this.readoptStatusMsg)}</span>`;
+      return bar;
     }
 
-    view.appendChild(updateBlock);
-
-    return view;
+    return null;
   }
 
   buildAnnotationManagementView(rDoc, scan) {
     const wrap = rDoc.createElement("div");
-    wrap.className = "lector-ann-list-wrap";
-
-    // Category filter pills
-    const filterBar = rDoc.createElement("div");
-    filterBar.className = "lector-ann-filters";
+    wrap.className = "flex-1 min-h-0 flex flex-col overflow-hidden";
 
     const countsByCat = new Map();
     for (const rec of scan.allItems) {
@@ -8209,61 +8582,35 @@ class LectorReaderController {
     if (unmanagedCnt > 0 || this.annotationFilterCat === "unmanaged") {
       filterDefs.push({ id: "unmanaged", label: "未归类", count: unmanagedCnt, style: null });
     }
-
     if (!filterDefs.some((f) => f.id === this.annotationFilterCat)) {
       this.annotationFilterCat = "all";
     }
 
+    const filterBar = rDoc.createElement("div");
+    filterBar.className = "px-4 pt-3 pb-2 border-b border-lector-hairline flex flex-wrap items-center gap-1.5 shrink-0";
     for (const f of filterDefs) {
+      const active = this.annotationFilterCat === f.id;
       const pill = rDoc.createElement("button");
-      pill.className = this.annotationFilterCat === f.id ? "lector-ann-filter-pill active" : "lector-ann-filter-pill";
-      if (f.style) {
-        const dot = rDoc.createElement("span");
-        dot.style.cssText = `width:7px;height:7px;border-radius:999px;background:${f.style.color};flex-shrink:0;`;
-        pill.appendChild(dot);
-      }
-      const txt = rDoc.createElement("span");
-      txt.textContent = f.count > 0 ? `${f.label} ${f.count}` : f.label;
-      pill.appendChild(txt);
+      pill.className = `inline-flex items-center gap-1.5 h-[24px] px-2.5 rounded-full border text-[11.5px] cursor-pointer transition-colors ${active ? "bg-lector-accent-soft border-lector-focus text-lector-accent font-medium" : "bg-transparent border-lector-hairline text-lector-secondary hover:bg-lector-hover"}`;
+      pill.innerHTML = `${f.style ? `<span class="w-1.5 h-1.5 rounded-full shrink-0" style="background:${f.style.color};"></span>` : ""}<span>${escapeHtml(f.count > 0 ? `${f.label} ${f.count}` : f.label)}</span>`;
       pill.onclick = () => {
         this.annotationFilterCat = f.id;
         this.renderAskPanelContent(false);
       };
       filterBar.appendChild(pill);
     }
+
+    if (scan.unmanaged.length > 0 && !this.readoptBusyMsg && this.availableModels.length > 0) {
+      const quickBtn = rDoc.createElement("button");
+      quickBtn.className = `${LECTOR_CLS.btnGhost} h-[24px] px-2 text-[11.5px] text-lector-accent ml-auto`;
+      quickBtn.textContent = `归类 ${scan.unmanaged.length} 条`;
+      quickBtn.onclick = () => this.readoptPaperAnnotations(true);
+      filterBar.appendChild(quickBtn);
+    }
     wrap.appendChild(filterBar);
 
-    // Unmanaged manual annotations quick backfill banner
-    if (this.readoptBusyMsg) {
-      const busyRow = rDoc.createElement("div");
-      busyRow.className = "lector-loading-row";
-      const d = rDoc.createElement("span");
-      d.className = "lector-loading-dot";
-      const txt = rDoc.createElement("span");
-      txt.className = "lector-shimmer-text";
-      txt.textContent = this.readoptBusyMsg;
-      busyRow.append(d, txt);
-      wrap.appendChild(busyRow);
-    } else if (scan.unmanaged.length > 0) {
-      const banner = rDoc.createElement("div");
-      banner.className = "lector-ann-banner";
-      const msg = rDoc.createElement("span");
-      msg.textContent = `${scan.unmanaged.length} 条手动注释未归类`;
-      const actionBtn = rDoc.createElement("button");
-      actionBtn.className = "lector-btn lector-btn-primary";
-      actionBtn.style.cssText = "padding:3px 9px;font-size:11.5px;flex-shrink:0;";
-      actionBtn.textContent = "一键纳管";
-      actionBtn.onclick = () => this.readoptPaperAnnotations(true);
-      banner.append(msg, actionBtn);
-      wrap.appendChild(banner);
-    }
-
-    if (this.readoptStatusMsg) {
-      const status = rDoc.createElement("div");
-      status.style.cssText = `font-size:12px;line-height:1.45;color:${this.readoptStatusMsg.startsWith("采纳失败") ? "#DC2626" : "#059669"};`;
-      status.textContent = this.readoptStatusMsg;
-      wrap.appendChild(status);
-    }
+    const listScroll = rDoc.createElement("div");
+    listScroll.className = "flex-1 overflow-y-auto px-4";
 
     const visibleItems = scan.allItems.filter((rec) => {
       if (this.annotationFilterCat === "all") return true;
@@ -8273,128 +8620,72 @@ class LectorReaderController {
 
     if (!visibleItems.length) {
       const empty = rDoc.createElement("div");
-      empty.style.cssText = "padding:32px 12px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px;";
-      const emptyText = rDoc.createElement("div");
-      emptyText.className = "lector-muted";
-      emptyText.textContent = scan.total === 0 ? "当前论文暂无文本注释" : "该分类下暂无注释";
-      empty.appendChild(emptyText);
+      empty.className = "py-10 text-center space-y-2.5";
+      empty.innerHTML = `<div class="text-[12.5px] text-lector-muted">${scan.total === 0 ? "当前论文暂无文本注释" : "该分类下暂无注释"}</div>`;
       if (scan.total === 0) {
-        const goStyleBtn = rDoc.createElement("button");
-        goStyleBtn.className = "lector-btn";
-        goStyleBtn.textContent = "配置样式规则";
-        goStyleBtn.onclick = () => {
+        const b = rDoc.createElement("button");
+        b.className = LECTOR_CLS.btnSoft;
+        b.textContent = "配置样式规则";
+        b.onclick = () => {
           this.annotationSubTab = "styles";
           this.renderAskPanelContent(false);
         };
-        empty.appendChild(goStyleBtn);
+        empty.appendChild(b);
       }
-      wrap.appendChild(empty);
+      listScroll.appendChild(empty);
+      wrap.appendChild(listScroll);
       return wrap;
     }
 
-    const list = rDoc.createElement("div");
-    list.className = "lector-ann-list";
-
     for (const rec of visibleItems) {
-      const row = rDoc.createElement("div");
-      row.className = "lector-ann-list-item";
-
-      const head = rDoc.createElement("div");
-      head.className = "lector-ann-item-head";
-
-      // Clickable category selector to reclassify in place
-      const catWrap = rDoc.createElement("div");
-      catWrap.className = "lector-cat-wrap";
-
       const styleForItem = rec.category
         ? this.getStyleForCategory(rec.category)
         : { type: rec.type || "highlight", color: rec.color || "#aaaaaa" };
       const catMeta = rec.category ? this.getCategoryMeta(rec.category) : null;
 
+      const row = rDoc.createElement("div");
+      row.className = "py-3.5 border-b border-lector-hairline space-y-2";
+
+      const head = rDoc.createElement("div");
+      head.className = "flex items-center justify-between gap-2";
+
       const catTrigger = rDoc.createElement("button");
-      catTrigger.className = "lector-cat-trigger";
-      catTrigger.title = "点击修改语义类别并即时同步样式";
-      catTrigger.appendChild(this.createCategorySwatchEl(rDoc, styleForItem));
-      const catLabelSpan = rDoc.createElement("span");
-      catLabelSpan.style.fontSize = "12.5px";
-      catLabelSpan.textContent = catMeta ? catMeta.label : "未归类";
-      if (!catMeta) catLabelSpan.className = "lector-muted";
-      const caret = rDoc.createElement("span");
-      caret.innerHTML = `<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>`;
-      catTrigger.append(catLabelSpan, caret);
-
-      let catMenuEl = null;
-      const closeCatMenu = () => {
-        if (catMenuEl) {
-          catMenuEl.remove();
-          catMenuEl = null;
-        }
+      catTrigger.className = "inline-flex items-center gap-1.5 h-[24px] px-1.5 -ml-1.5 rounded-[6px] border-0 bg-transparent text-[12px] font-medium text-lector-text cursor-pointer hover:bg-lector-hover";
+      catTrigger.title = "点击修改语义类别并同步样式";
+      catTrigger.innerHTML = `<span class="w-2 h-2 rounded-full shrink-0" style="background:${styleForItem.color};"></span><span class="${catMeta ? "" : "text-lector-muted"}">${escapeHtml(catMeta ? catMeta.label : "未归类")}</span><span class="text-lector-muted">${LECTOR_SVG.chevron}</span>`;
+      catTrigger.onclick = (e) => {
+        e.stopPropagation();
+        this.openLectorPopover(
+          {
+            id: `ann_cat_${rec.key}`,
+            kind: "ann_cat",
+            align: "left",
+            placement: "bottom",
+            current: rec.category || "",
+            onSelect: (newCat) => { this.reclassifySingleAnnotation(rec, newCat).catch(() => {}); }
+          },
+          e.currentTarget
+        );
       };
-
-      catTrigger.onclick = (ev) => {
-        ev.stopPropagation();
-        if (catMenuEl) {
-          closeCatMenu();
-          return;
-        }
-        const menu = rDoc.createElement("div");
-        menu.className = "lector-cat-menu";
-        const triggerRect = catTrigger.getBoundingClientRect();
-        const wrapRect = wrap.getBoundingClientRect();
-        if (wrapRect.bottom - triggerRect.bottom < 220) {
-          menu.style.top = "auto";
-          menu.style.bottom = "calc(100% + 4px)";
-        }
-
-        for (const c of ANNOTATION_CATEGORIES) {
-          const st = this.getStyleForCategory(c.id);
-          const opt = rDoc.createElement("button");
-          opt.className = rec.category === c.id ? "lector-cat-opt selected" : "lector-cat-opt";
-          opt.appendChild(this.createCategorySwatchEl(rDoc, st));
-          const info = rDoc.createElement("div");
-          info.innerHTML = `<div style="font-size:12.5px;font-weight:600;line-height:1.25;">${c.label}</div><div class="lector-muted" style="font-size:11px;line-height:1.3;">${c.desc}</div>`;
-          opt.appendChild(info);
-          opt.onclick = (e) => {
-            e.stopPropagation();
-            closeCatMenu();
-            this.reclassifySingleAnnotation(rec, c.id).catch(() => {});
-          };
-          menu.appendChild(opt);
-        }
-
-        catWrap.appendChild(menu);
-        catMenuEl = menu;
-        const onOutside = () => {
-          closeCatMenu();
-          rDoc.removeEventListener("click", onOutside);
-        };
-        setTimeout(() => rDoc.addEventListener("click", onOutside), 0);
-      };
-
-      catWrap.appendChild(catTrigger);
 
       const pageBtn = rDoc.createElement("button");
-      pageBtn.className = "lector-ann-page-btn";
-      pageBtn.textContent = `第 ${rec.pageLabel} 页`;
+      pageBtn.className = "h-[22px] px-2 rounded-[6px] border-0 bg-lector-hover text-[11px] font-mono-code text-lector-secondary hover:text-lector-accent cursor-pointer";
+      pageBtn.textContent = `P.${rec.pageLabel}`;
       pageBtn.title = "点击定位到 PDF 注释位置";
       pageBtn.onclick = () => this.navigateToAnnotation(rec);
 
-      head.append(catWrap, pageBtn);
+      head.append(catTrigger, pageBtn);
       row.appendChild(head);
 
       if (rec.text) {
         const quote = rDoc.createElement("div");
-        quote.className = "lector-ann-quote";
-        quote.title = "点击定位到原文";
+        quote.className = "font-serif-paper text-[12.5px] leading-[1.55] text-lector-secondary px-2 py-1 rounded-[6px] cursor-pointer";
         const qColor = rec.color || styleForItem.color || "#ffd400";
         if (rec.type === "underline") {
           quote.style.background = hexToRgba(qColor, 0.08);
-          quote.style.textDecoration = `underline`;
-          quote.style.textDecorationColor = qColor;
-          quote.style.textUnderlineOffset = "3px";
-          quote.style.textDecorationThickness = "2px";
+          quote.style.borderBottom = `2px solid ${qColor}`;
         } else {
-          quote.style.background = hexToRgba(qColor, 0.18);
+          quote.style.background = hexToRgba(qColor, 0.16);
         }
         quote.textContent = rec.text;
         quote.onclick = () => this.navigateToAnnotation(rec);
@@ -8403,14 +8694,14 @@ class LectorReaderController {
 
       if (rec.comment) {
         const comment = rDoc.createElement("div");
-        comment.className = "lector-ann-comment";
+        comment.className = "text-[13px] leading-[1.65] text-lector-text whitespace-pre-wrap break-words";
         comment.textContent = rec.comment;
         row.appendChild(comment);
       }
 
       if (rec.tagNames.length > 0) {
         const tagRow = rDoc.createElement("div");
-        tagRow.className = "lector-tag-row";
+        tagRow.className = "flex flex-wrap gap-1";
         for (const t of rec.tagNames) {
           const chip = rDoc.createElement("span");
           chip.className = "lector-tag-chip";
@@ -8420,34 +8711,221 @@ class LectorReaderController {
         row.appendChild(tagRow);
       }
 
-      list.appendChild(row);
+      listScroll.appendChild(row);
     }
 
-    wrap.appendChild(list);
+    wrap.appendChild(listScroll);
     return wrap;
   }
 
-  buildGlossarySidebarView(rDoc, header) {
+  buildAnnotationStyleSettingsView(rDoc, scan) {
     const view = rDoc.createElement("div");
-    view.className = "lector-glossary-view";
+    view.className = "flex-1 overflow-y-auto px-4 py-3 space-y-4";
+    const cfg = this.annotationStyleConfig;
 
-    const titleEl = rDoc.createElement("span");
-    titleEl.className = "lector-header-title";
-    titleEl.textContent = "论文术语表";
+    const tplRow = rDoc.createElement("div");
+    tplRow.className = "py-2 border-b border-lector-hairline flex items-center justify-between gap-3";
+    tplRow.innerHTML = `
+      <span class="text-[12.5px] text-lector-secondary shrink-0">预设模板</span>
+      <div class="inline-flex items-center gap-0.5 p-0.5 rounded-[8px] bg-lector-hover">
+        ${[
+          { id: "default", l: "分层" },
+          { id: "classic_highlight", l: "高亮" },
+          { id: "minimal_underline", l: "划线" }
+        ].map((t) => `<button data-tpl="${t.id}" class="${LECTOR_CLS.segBtn(cfg.templateId === t.id)} px-2">${t.l}</button>`).join("")}
+      </div>
+    `;
+    tplRow.querySelectorAll("[data-tpl]").forEach((b) => {
+      b.onclick = () => {
+        this.saveAnnotationStyleConfig(cloneTemplateConfig(b.getAttribute("data-tpl")));
+        this.readoptStatusMsg = "";
+        this.readoptErrorObj = null;
+        this.renderAskPanelContent(false);
+      };
+    });
+    view.appendChild(tplRow);
 
-    const spacer = rDoc.createElement("span");
-    spacer.style.marginLeft = "auto";
-    header.append(titleEl, spacer);
+    const catList = rDoc.createElement("div");
+    for (const cat of ANNOTATION_CATEGORIES) {
+      const style = this.getStyleForCategory(cat.id);
+      const row = rDoc.createElement("div");
+      row.className = "py-2.5 border-b border-lector-hairline flex items-center justify-between gap-2";
+      row.innerHTML = `
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="w-2.5 h-2.5 rounded-full shrink-0" style="background:${style.color};"></span>
+          <span class="text-[12.5px] truncate" title="${escapeHtml(cat.desc)}">${escapeHtml(cat.label)}</span>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <div class="flex items-center gap-1">
+            ${ZOTERO_ANNOTATION_COLORS.slice(0, 6).map((c) => `<button data-cc="${cat.id}:${c.hex}" title="${c.name}" class="w-3.5 h-3.5 rounded-full border-0 cursor-pointer" style="background:${c.hex};outline:${style.color.toLowerCase() === c.hex.toLowerCase() ? "2px solid var(--lector-accent)" : "none"};outline-offset:1px;"></button>`).join("")}
+          </div>
+          <button data-ct="${cat.id}" class="${LECTOR_CLS.btnGhost} h-[24px] px-1.5 text-[11.5px]">${style.type === "highlight" ? "高亮" : "划线"}</button>
+        </div>
+      `;
+      catList.appendChild(row);
+    }
+    catList.querySelectorAll("[data-cc]").forEach((b) => {
+      b.onclick = () => {
+        const [cid, hex] = b.getAttribute("data-cc").split(":");
+        const next = JSON.parse(JSON.stringify(this.annotationStyleConfig));
+        next.templateId = "custom";
+        next.categories[cid].color = hex;
+        this.saveAnnotationStyleConfig(next);
+        this.readoptStatusMsg = "";
+        this.renderAskPanelContent(false);
+      };
+    });
+    catList.querySelectorAll("[data-ct]").forEach((b) => {
+      b.onclick = () => {
+        const cid = b.getAttribute("data-ct");
+        const next = JSON.parse(JSON.stringify(this.annotationStyleConfig));
+        next.templateId = "custom";
+        next.categories[cid].type = next.categories[cid].type === "highlight" ? "underline" : "highlight";
+        this.saveAnnotationStyleConfig(next);
+        this.readoptStatusMsg = "";
+        this.renderAskPanelContent(false);
+      };
+    });
+    view.appendChild(catList);
+
+    const footerRow = rDoc.createElement("div");
+    footerRow.className = "pt-1 flex items-center justify-between gap-2";
+    footerRow.innerHTML = `
+      <span class="text-[12px] text-lector-muted">${scan.unmanaged.length > 0 ? `同步样式并纳管 ${scan.unmanaged.length} 条旧注释` : "同步全部注释样式"}</span>
+      <button id="l-readopt" class="${LECTOR_CLS.btnSoft} text-lector-accent" ${scan.total === 0 || !!this.readoptBusyMsg ? "disabled" : ""}>重新采纳</button>
+    `;
+    footerRow.querySelector("#l-readopt").onclick = () => this.readoptPaperAnnotations(true);
+    view.appendChild(footerRow);
+
+    return view;
+  }
+
+  // MARK: - Sidebar View 3: 术语 (Flat Hairline Status Strip, Never Wipes Existing Terms)
+
+  buildGlossarySidebarView(rDoc, main) {
+    const cfg = loadBackendConfig();
+    const glKey = resolveEffectiveSceneModelKey(cfg, "translation");
+
+    const header = rDoc.createElement("div");
+    header.className = "h-[42px] shrink-0 px-4 border-b border-lector-hairline flex items-center justify-between gap-2";
+    header.innerHTML = `
+      <span class="text-[13px] font-semibold">术语表</span>
+      <div class="flex items-center gap-0.5">
+        <button id="lgl-edit" class="${LECTOR_CLS.btnIcon} ${this.glossaryEditing ? "text-lector-accent bg-lector-accent-soft" : ""}" title="编辑术语" ${this.glossaryLoading ? "disabled" : ""}>${LECTOR_SVG.edit}</button>
+        <button id="lgl-sync" class="${LECTOR_CLS.btnIcon}" title="重新提取" ${this.glossaryLoading ? "disabled" : ""}>${LECTOR_SVG.refresh}</button>
+        <button id="lgl-close" class="${LECTOR_CLS.btnIcon}" title="关闭 (Esc)">${LECTOR_SVG.close}</button>
+      </div>
+    `;
+    header.querySelector("#lgl-edit").onclick = () => {
+      this.glossaryEditing = !this.glossaryEditing;
+      this.glossaryStatusMsg = "";
+      this.renderAskPanelContent(false);
+    };
+    header.querySelector("#lgl-sync").onclick = () => this.ensureGlossaryLoaded(true);
+    header.querySelector("#lgl-close").onclick = () => this.closeAskPanel();
+    main.appendChild(header);
+
+    // Unified flat hairline status strip (preserves existing glossary below!)
+    if (this.glossaryLoading) {
+      const strip = rDoc.createElement("div");
+      strip.className = "px-4 py-2 border-b border-lector-hairline flex items-center gap-2 text-[12px] shrink-0";
+      strip.innerHTML = `
+        <span class="w-1.5 h-1.5 rounded-full bg-lector-accent animate-pulse"></span>
+        <span class="l-shimmer-text font-medium">正在提取术语表</span>
+      `;
+      main.appendChild(strip);
+    } else if (this.glossaryErrorObj) {
+      const info = formatLectorErrorSummary(this.glossaryErrorObj);
+      const strip = rDoc.createElement("div");
+      strip.className = "px-4 py-2 border-b border-lector-hairline flex items-center justify-between gap-2 text-[12px] shrink-0";
+      strip.innerHTML = `
+        <div class="inline-flex items-center gap-2 min-w-0">
+          <span class="w-1.5 h-1.5 rounded-full bg-lector-danger shrink-0"></span>
+          <span class="text-lector-secondary truncate" title="${escapeHtml(info.rawDetail)}">术语提取失败 · ${escapeHtml(info.title)}</span>
+        </div>
+        <div class="inline-flex items-center gap-0.5 shrink-0">
+          ${info.isUnconfigured || info.isAuth
+            ? `<button id="lgs-cfg" class="${LECTOR_CLS.btnGhost} h-[22px] px-1.5 text-[11.5px] text-lector-accent">去配置</button>`
+            : `<button id="lgs-retry" class="${LECTOR_CLS.btnGhost} h-[22px] px-1.5 text-[11.5px] text-lector-text">重试</button>`}
+          ${!info.isUnconfigured ? `<button id="lgs-sw" class="${LECTOR_CLS.btnGhost} h-[22px] px-1.5 text-[11.5px]"><span>换模型</span>${LECTOR_SVG.chevron}</button>` : ""}
+        </div>
+      `;
+      const cfgB = strip.querySelector("#lgs-cfg");
+      if (cfgB) cfgB.onclick = () => {
+        this.saveSidebarMode("providers");
+        this.renderAskPanelContent(false);
+        if (info.providerId) this.openProviderModal(info.providerId);
+      };
+      const retryB = strip.querySelector("#lgs-retry");
+      if (retryB) retryB.onclick = () => this.ensureGlossaryLoaded(true);
+      const swB = strip.querySelector("#lgs-sw");
+      if (swB) {
+        swB.onclick = (e) => {
+          e.stopPropagation();
+          this.openLectorPopover(
+            {
+              id: "gs-sw",
+              kind: "model",
+              align: "right",
+              placement: "bottom",
+              current: glKey,
+              withEffort: true,
+              effortValue: resolveEffectiveSceneEffort(cfg, "translation"),
+              onEffort: (ev) => {
+                const n = loadBackendConfig();
+                n.defaults.translationEffort = ev;
+                saveBackendConfig(n);
+              },
+              onSelect: (v) => {
+                const n = loadBackendConfig();
+                n.defaults.translationModel = v;
+                saveBackendConfig(n);
+                this.syncCatalogFromConfig(n);
+                this.ensureGlossaryLoaded(true);
+              }
+            },
+            e.currentTarget
+          );
+        };
+      }
+      main.appendChild(strip);
+    } else if (this.modelsLoaded && this.availableModels.length === 0 && !this.glossary) {
+      const strip = rDoc.createElement("div");
+      strip.className = "px-4 py-2 border-b border-lector-hairline flex items-center justify-between gap-2 text-[12px] shrink-0";
+      strip.innerHTML = `
+        <span class="text-lector-muted truncate">配置模型后可自动提取术语表</span>
+        <button id="lgs-go-prov" class="${LECTOR_CLS.btnGhost} h-[22px] px-1.5 text-[11.5px] text-lector-accent">去配置</button>
+      `;
+      strip.querySelector("#lgs-go-prov").onclick = () => {
+        this.saveSidebarMode("providers");
+        this.renderAskPanelContent(false);
+      };
+      main.appendChild(strip);
+    } else if (this.glossaryStatusMsg) {
+      const strip = rDoc.createElement("div");
+      strip.className = "px-4 py-2 border-b border-lector-hairline text-[12px] text-lector-live shrink-0";
+      strip.textContent = this.glossaryStatusMsg;
+      main.appendChild(strip);
+    }
+
+    const body = rDoc.createElement("div");
+    body.className = "flex-1 overflow-y-auto px-4 py-3 space-y-3";
 
     if (this.glossaryEditing) {
-      const editor = rDoc.createElement("textarea");
-      editor.className = "lector-glossary-editor";
-      editor.placeholder = "输入术语对照";
-      editor.value = this.glossary || "";
-
+      body.innerHTML = `
+        <div class="space-y-2.5">
+          <textarea id="lgl-ta" class="w-full min-h-[260px] p-2.5 rounded-[8px] border border-lector-border bg-lector-control text-lector-text text-[12.5px] leading-[1.7] outline-none focus:border-lector-focus resize-none" placeholder="输入术语对照">${escapeHtml(this.glossary || "")}</textarea>
+          <div class="flex items-center justify-end gap-1.5">
+            <button id="lgl-cnl" class="${LECTOR_CLS.btnGhost}">取消</button>
+            <button id="lgl-save" class="${LECTOR_CLS.btnSoft} text-lector-accent">保存</button>
+          </div>
+        </div>
+      `;
+      const ta = body.querySelector("#lgl-ta");
+      const saveBtn = body.querySelector("#lgl-save");
       const doSave = async () => {
         saveBtn.disabled = true;
-        this.glossary = editor.value;
+        this.glossary = ta.value;
         try {
           await daemonRequest("/api/paper/glossary", "POST", {
             pdfPath: this.pdfPath || "",
@@ -8457,15 +8935,18 @@ class LectorReaderController {
           this.glossaryStatusMsg = "已保存术语表";
           this.renderAskPanelContent(false);
         } catch (err) {
-          this.glossaryStatusMsg = `保存失败：${err.message || "未知错误"}`;
+          this.glossaryErrorObj = classifyLLMError(err);
           saveBtn.disabled = false;
         }
       };
-
-      editor.onkeydown = (ev) => {
+      saveBtn.onclick = doSave;
+      body.querySelector("#lgl-cnl").onclick = () => {
+        this.glossaryEditing = false;
+        this.renderAskPanelContent(false);
+      };
+      ta.onkeydown = (ev) => {
         if ((ev.metaKey || ev.ctrlKey) && (ev.key === "s" || ev.key === "S")) {
           ev.preventDefault();
-          ev.stopPropagation();
           doSave();
         } else if (ev.key === "Escape") {
           ev.preventDefault();
@@ -8474,114 +8955,54 @@ class LectorReaderController {
           this.renderAskPanelContent(false);
         }
       };
-
-      const cancelBtn = rDoc.createElement("button");
-      cancelBtn.className = "lector-btn";
-      cancelBtn.textContent = "取消";
-      cancelBtn.onclick = () => {
-        this.glossaryEditing = false;
-        this.renderAskPanelContent(false);
-      };
-
-      const saveBtn = rDoc.createElement("button");
-      saveBtn.className = "lector-btn lector-btn-primary";
-      saveBtn.textContent = "保存";
-      saveBtn.onclick = () => doSave();
-
-      header.append(cancelBtn, saveBtn);
-      view.appendChild(editor);
-      setTimeout(() => {
-        if (editor.isConnected) editor.focus();
-      }, 20);
-      return view;
-    }
-
-    const editBtn = rDoc.createElement("button");
-    editBtn.className = "lector-btn";
-    editBtn.textContent = "编辑";
-    editBtn.disabled = this.glossaryLoading;
-    editBtn.onclick = () => {
-      this.glossaryEditing = true;
-      this.glossaryStatusMsg = "";
-      this.renderAskPanelContent(false);
-    };
-
-    const regenBtn = rDoc.createElement("button");
-    regenBtn.className = "lector-btn";
-    regenBtn.disabled = this.glossaryLoading;
-    if (this.glossaryLoading) {
-      regenBtn.appendChild(this.buildButtonSpinner(rDoc));
-    } else {
-      regenBtn.textContent = "重新提取";
-    }
-    regenBtn.onclick = () => this.ensureGlossaryLoaded(true);
-
-    header.append(editBtn, regenBtn);
-
-    if (this.glossaryLoading) {
-      view.appendChild(this.buildLoadingIndicator(rDoc, "glossary"));
-      return view;
-    }
-
-    if (this.glossaryStatusMsg) {
-      const status = rDoc.createElement("div");
-      status.style.cssText = `font-size:12px;color:${this.glossaryStatusMsg.includes("失败") ? "#DC2626" : "#059669"};`;
-      status.textContent = this.glossaryStatusMsg;
-      view.appendChild(status);
+      main.appendChild(body);
+      setTimeout(() => { if (ta.isConnected) ta.focus(); }, 20);
+      return;
     }
 
     if (!this.glossary || !this.glossary.trim()) {
-      const empty = rDoc.createElement("div");
-      empty.style.cssText = "padding:32px 12px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:10px;";
-      const emptyTxt = rDoc.createElement("div");
-      emptyTxt.className = "lector-muted";
-      emptyTxt.textContent = "暂无术语表";
-      const fetchBtn = rDoc.createElement("button");
-      fetchBtn.className = "lector-btn lector-btn-primary";
-      fetchBtn.textContent = "立即提取";
-      fetchBtn.onclick = () => this.ensureGlossaryLoaded(true);
-      empty.append(emptyTxt, fetchBtn);
-      view.appendChild(empty);
-      return view;
+      body.innerHTML = `
+        <div class="py-10 text-center space-y-2.5">
+          <div class="text-[12.5px] text-lector-muted">暂无术语表</div>
+          ${this.availableModels.length > 0 ? `<button id="lgl-fetch-now" class="${LECTOR_CLS.btnSoft}">立即提取</button>` : ""}
+        </div>
+      `;
+      const fnBtn = body.querySelector("#lgl-fetch-now");
+      if (fnBtn) fnBtn.onclick = () => this.ensureGlossaryLoaded(true);
+      main.appendChild(body);
+      return;
     }
 
     const parsed = this.parseGlossaryContent(this.glossary);
     if (parsed.domain) {
-      const domainBox = rDoc.createElement("div");
-      domainBox.className = "lector-glossary-domain";
-      domainBox.innerHTML = `<div class="lector-muted" style="font-size:11px;margin-bottom:2px;">研究领域</div><div></div>`;
-      domainBox.children[1].textContent = parsed.domain;
-      view.appendChild(domainBox);
+      const domDiv = rDoc.createElement("div");
+      domDiv.className = "pb-3 border-b border-lector-hairline";
+      domDiv.innerHTML = `<div class="text-[11px] text-lector-muted mb-1">论文领域</div><div class="text-[12.5px] text-lector-text leading-[1.5]">${escapeHtml(parsed.domain)}</div>`;
+      body.appendChild(domDiv);
     }
 
     if (parsed.entries.length > 0) {
       const list = rDoc.createElement("div");
-      list.className = "lector-glossary-list";
-      for (const entry of parsed.entries) {
-        const row = rDoc.createElement("div");
-        row.className = "lector-glossary-row";
-        const t = rDoc.createElement("span");
-        t.className = "lector-glossary-term";
-        t.textContent = entry.term;
-        const m = rDoc.createElement("span");
-        m.className = "lector-glossary-meaning";
-        m.textContent = entry.meaning;
-        row.append(t, m);
-        list.appendChild(row);
-      }
-      view.appendChild(list);
+      list.innerHTML = parsed.entries.map((g) => `
+        <div class="py-2.5 border-b border-lector-hairline flex items-baseline justify-between gap-3">
+          <span class="text-[12.5px] font-medium text-lector-text shrink-0">${escapeHtml(g.term)}</span>
+          <span class="text-[12px] text-lector-secondary text-right leading-[1.5]">${escapeHtml(g.meaning)}</span>
+        </div>
+      `).join("");
+      body.appendChild(list);
     }
 
     if (parsed.notes.length > 0) {
       const noteDiv = rDoc.createElement("div");
-      noteDiv.className = "lector-muted";
-      noteDiv.style.cssText = "font-size:12.5px;line-height:1.65;white-space:pre-wrap;";
+      noteDiv.className = "text-[12px] text-lector-muted leading-[1.6] whitespace-pre-wrap";
       noteDiv.textContent = parsed.notes.join("\n");
-      view.appendChild(noteDiv);
+      body.appendChild(noteDiv);
     }
 
-    return view;
+    main.appendChild(body);
   }
+
+  // MARK: - Main Sidebar Shell & View 1: 询问
 
   renderAskPanelContent(shouldFocusInput = false) {
     const panel = this.askPanelEl;
@@ -8592,174 +9013,130 @@ class LectorReaderController {
     this.attachAskSidebarResizer(panel, rDoc);
 
     const rail = this.buildSidebarNavRail(rDoc);
-    const main = rDoc.createElement("div");
-    main.className = "lector-sidebar-main";
+    const main = rDoc.createElement("main");
+    main.className = "flex-1 min-w-0 h-full flex flex-col overflow-hidden bg-lector-bg text-lector-text";
 
-    const header = rDoc.createElement("div");
-    header.className = "lector-ask-header";
-
-    const closeBtn = rDoc.createElement("button");
-    closeBtn.className = "lector-btn";
-    closeBtn.textContent = "✕";
-    closeBtn.title = "关闭 (Esc)";
-    closeBtn.onclick = () => this.closeAskPanel();
-
-    // Mode: Settings
-    if (this.sidebarMode === "settings") {
-      const settingsView = this.buildSettingsSidebarView(rDoc, header);
-      header.appendChild(closeBtn);
-      main.append(header, settingsView);
+    // Mode: Providers / Models / About / Glossary / Annotations
+    if (this.sidebarMode === "providers") {
+      this.buildProvidersSidebarView(rDoc, main);
       panel.append(rail, main);
       return;
     }
-
-    // Mode: Glossary
+    if (this.sidebarMode === "models") {
+      this.buildModelsSidebarView(rDoc, main);
+      panel.append(rail, main);
+      return;
+    }
+    if (this.sidebarMode === "about") {
+      this.buildAboutSidebarView(rDoc, main);
+      panel.append(rail, main);
+      return;
+    }
     if (this.sidebarMode === "glossary") {
-      const glossView = this.buildGlossarySidebarView(rDoc, header);
-      header.appendChild(closeBtn);
-      main.append(header, glossView);
+      this.buildGlossarySidebarView(rDoc, main);
       panel.append(rail, main);
       return;
     }
-
-    // Mode: Annotations (Highlights + Style Templates)
     if (this.sidebarMode === "annotations") {
       const scan = this.scanCurrentPaperTextAnnotations();
-      const tabs = rDoc.createElement("div");
-      tabs.className = "lector-ask-tabs";
+      const header = rDoc.createElement("div");
+      header.className = "h-[42px] shrink-0 px-3.5 border-b border-lector-hairline flex items-center justify-between gap-2";
+      header.innerHTML = `
+        <div class="inline-flex items-center gap-0.5 p-0.5 rounded-[8px] bg-lector-hover">
+          <button data-nt="list" class="${LECTOR_CLS.segBtn(this.annotationSubTab === "list")}">本篇注释</button>
+          <button data-nt="styles" class="${LECTOR_CLS.segBtn(this.annotationSubTab === "styles")}">样式规则</button>
+        </div>
+        <div class="flex items-center gap-1.5">
+          <span class="text-[11.5px] text-lector-muted">${scan.total} 条</span>
+          <button id="lan-close" class="${LECTOR_CLS.btnIcon}" title="关闭 (Esc)">${LECTOR_SVG.close}</button>
+        </div>
+      `;
+      header.querySelectorAll("[data-nt]").forEach((b) => {
+        b.onclick = () => {
+          this.annotationSubTab = b.getAttribute("data-nt");
+          this.renderAskPanelContent(false);
+        };
+      });
+      header.querySelector("#lan-close").onclick = () => this.closeAskPanel();
+      main.appendChild(header);
 
-      const listTabBtn = rDoc.createElement("button");
-      listTabBtn.className = this.annotationSubTab === "list" ? "lector-ask-tab active" : "lector-ask-tab";
-      listTabBtn.textContent = scan.total > 0 ? `本篇注释 ${scan.total}` : "本篇注释";
-      listTabBtn.onclick = () => {
-        this.annotationSubTab = "list";
-        this.renderAskPanelContent(false);
-      };
+      const statusStrip = this.buildNotesStatusStrip(rDoc, scan);
+      if (statusStrip) main.appendChild(statusStrip);
 
-      const stylesTabBtn = rDoc.createElement("button");
-      stylesTabBtn.className = this.annotationSubTab === "styles" ? "lector-ask-tab active" : "lector-ask-tab";
-      stylesTabBtn.textContent = "样式规则";
-      stylesTabBtn.onclick = () => {
-        this.annotationSubTab = "styles";
-        this.renderAskPanelContent(false);
-      };
-
-      tabs.append(listTabBtn, stylesTabBtn);
-      const spacer = rDoc.createElement("span");
-      spacer.style.marginLeft = "auto";
-      header.append(tabs, spacer, closeBtn);
-
-      const contentView =
-        this.annotationSubTab === "styles"
-          ? this.buildAnnotationStyleSettingsView(rDoc)
-          : this.buildAnnotationManagementView(rDoc, scan);
-      main.append(header, contentView);
+      const contentView = this.annotationSubTab === "styles"
+        ? this.buildAnnotationStyleSettingsView(rDoc, scan)
+        : this.buildAnnotationManagementView(rDoc, scan);
+      main.appendChild(contentView);
       panel.append(rail, main);
       return;
     }
 
     // Mode: Ask (Current Sentence + All Q&A History)
+    const cfg = loadBackendConfig();
+    const catalog = getUnifiedModelCatalog(cfg, false);
+    this.availableModels = catalog;
+    const isUnconfigured = this.modelsLoaded && catalog.length === 0;
+    const effAskModelKey = resolveEffectiveSceneModelKey(cfg, "ask");
+    const effAskEffort = resolveEffectiveSceneEffort(cfg, "ask");
+
     const sentText = this.activeSentenceText || "";
     const history = this.askHistoryMap.get(sentText) || [];
     const isLoading = this.askLoadingSentence === sentText;
     const allGroups = this.getPersistedQASentenceGroups();
 
-    const tabs = rDoc.createElement("div");
-    tabs.className = "lector-ask-tabs";
+    const header = rDoc.createElement("div");
+    header.className = "h-[42px] shrink-0 px-3.5 border-b border-lector-hairline flex items-center justify-between gap-2";
+    header.innerHTML = `
+      <div class="inline-flex items-center gap-0.5 p-0.5 rounded-[8px] bg-lector-hover">
+        <button data-asktab="current" class="${LECTOR_CLS.segBtn(this.askTab === "current")}">本句</button>
+        <button data-asktab="all" class="${LECTOR_CLS.segBtn(this.askTab === "all")}">全部</button>
+      </div>
+      <div class="flex items-center gap-1">
+        ${this.askTab === "all" ? `<span class="text-[11.5px] text-lector-muted mr-1">${allGroups.length} 条记录</span>` : ""}
+        ${this.askTab === "current" && history.length > 0 && !isLoading ? `<button id="lask-clear" class="${LECTOR_CLS.btnGhost} h-[24px] px-2 text-[11.5px]" title="清空当前句对话记录">清空</button>` : ""}
+        <button id="lask-close" class="${LECTOR_CLS.btnIcon}" title="关闭 (Esc)">${LECTOR_SVG.close}</button>
+      </div>
+    `;
+    header.querySelectorAll("[data-asktab]").forEach((b) => {
+      b.onclick = () => {
+        this.askTab = b.getAttribute("data-asktab");
+        this.renderAskPanelContent(this.askTab === "current");
+      };
+    });
+    const clrBtn = header.querySelector("#lask-clear");
+    if (clrBtn) clrBtn.onclick = () => this.clearSentenceQAHistory(sentText);
+    header.querySelector("#lask-close").onclick = () => this.closeAskPanel();
+    main.appendChild(header);
 
-    const curTabBtn = rDoc.createElement("button");
-    curTabBtn.className = this.askTab === "current" ? "lector-ask-tab active" : "lector-ask-tab";
-    curTabBtn.textContent = "本句";
-    curTabBtn.onclick = () => {
-      this.askTab = "current";
-      this.renderAskPanelContent(true);
-    };
-
-    const allTabBtn = rDoc.createElement("button");
-    allTabBtn.className = this.askTab === "all" ? "lector-ask-tab active" : "lector-ask-tab";
-    allTabBtn.textContent = allGroups.length > 0 ? `全部记录 ${allGroups.length}` : "全部记录";
-    allTabBtn.onclick = () => {
-      this.askTab = "all";
-      this.renderAskPanelContent(false);
-    };
-
-    tabs.append(curTabBtn, allTabBtn);
-
-    const spacer = rDoc.createElement("span");
-    spacer.style.marginLeft = "auto";
-
-    header.append(tabs, spacer);
-
-    if (this.askTab === "current" && history.length > 0 && !isLoading) {
-      const clearBtn = rDoc.createElement("button");
-      clearBtn.className = "lector-btn";
-      clearBtn.textContent = "清空";
-      clearBtn.title = "清空当前句的对话记录";
-      clearBtn.onclick = () => this.clearSentenceQAHistory(sentText);
-      header.appendChild(clearBtn);
-    }
-
-    header.appendChild(closeBtn);
-
-    // All-History Tab View
+    // Sub-tab: All Q&A History
     if (this.askTab === "all") {
       const list = rDoc.createElement("div");
-      list.className = "lector-ask-messages";
+      list.className = "flex-1 overflow-y-auto px-4";
 
       if (!allGroups.length) {
-        const empty = rDoc.createElement("div");
-        empty.className = "lector-muted";
-        empty.style.cssText = "padding:24px 8px;text-align:center;";
-        empty.textContent = "暂无询问记录";
-        list.appendChild(empty);
+        list.innerHTML = `<div class="py-12 text-center text-[12.5px] text-lector-muted">暂无询问记录</div>`;
       } else {
         for (const group of allGroups) {
-          const card = rDoc.createElement("div");
           const isCur = group.sentenceText === sentText;
-          card.className = isCur ? "lector-qa-group-card current" : "lector-qa-group-card";
-
-          const meta = rDoc.createElement("div");
-          meta.className = "lector-qa-group-meta";
-
-          const pageTag = rDoc.createElement("span");
-          pageTag.className = "lector-muted";
-          pageTag.style.fontWeight = "600";
-          pageTag.textContent = `第 ${group.pageNumber} 页 · ${group.turns.length} 条问答`;
-          meta.appendChild(pageTag);
-
-          if (group.hasAnnotation) {
-            const badge = rDoc.createElement("span");
-            badge.className = "lector-qa-badge";
-            badge.textContent = "已加注释";
-            meta.appendChild(badge);
-          }
-
-          const mSpacer = rDoc.createElement("span");
-          mSpacer.style.marginLeft = "auto";
-          meta.appendChild(mSpacer);
-
-          const delBtn = rDoc.createElement("button");
-          delBtn.className = "lector-btn";
-          delBtn.style.padding = "1px 6px";
-          delBtn.textContent = "清空";
-          delBtn.onclick = (ev) => {
+          const lastTurn = group.turns[group.turns.length - 1];
+          const item = rDoc.createElement("div");
+          item.className = "py-3.5 border-b border-lector-hairline cursor-pointer hover:bg-lector-hover -mx-4 px-4 transition-colors space-y-1.5";
+          item.innerHTML = `
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="text-[11px] font-medium ${isCur ? "text-lector-accent" : "text-lector-muted"}">第 ${group.pageNumber} 页 · ${group.turns.length} 条问答</span>
+                ${group.hasAnnotation ? `<span class="text-[11px] text-lector-live">已加注释</span>` : ""}
+              </div>
+              <button data-del-grp="1" class="${LECTOR_CLS.btnGhost} h-[22px] px-1.5 text-[11px]">清空</button>
+            </div>
+            <div class="text-[13px] font-medium text-lector-text line-clamp-1">${escapeHtml(lastTurn?.question || "")}</div>
+            <div class="font-serif-paper text-[12px] text-lector-muted line-clamp-1">${escapeHtml(group.sentenceText)}</div>
+          `;
+          item.querySelector("[data-del-grp]").onclick = (ev) => {
             ev.stopPropagation();
             this.clearSentenceQAHistory(group.sentenceText);
           };
-          meta.appendChild(delBtn);
-
-          const sentDiv = rDoc.createElement("div");
-          sentDiv.className = "lector-qa-group-sent";
-          sentDiv.title = group.sentenceText;
-          sentDiv.textContent = group.sentenceText;
-
-          const lastTurn = group.turns[group.turns.length - 1];
-          const qPreview = rDoc.createElement("div");
-          qPreview.className = "lector-qa-group-q";
-          qPreview.textContent = `问：${lastTurn.question}`;
-
-          card.append(meta, sentDiv, qPreview);
-          card.onclick = () => {
+          item.onclick = () => {
             this.askTab = "current";
             if (group.sentenceText === this.activeSentenceText) {
               this.locateActiveSentence();
@@ -8772,106 +9149,224 @@ class LectorReaderController {
               });
             }
           };
-          list.appendChild(card);
+          list.appendChild(item);
         }
       }
 
-      main.append(header, list);
+      main.appendChild(list);
       panel.append(rail, main);
       return;
     }
 
-    // 2. Redesigned Sentence Context: Detached Clickable Location Tag + High-Contrast Serif Sentence
+    // Sub-tab: Current Sentence Context
     const ctxBox = rDoc.createElement("div");
-    ctxBox.className = "lector-ask-context";
-
+    ctxBox.className = "px-4 py-3 border-b border-lector-hairline shrink-0 space-y-1.5";
     if (this.pageIndex && this.currentSentenceIdx >= 0 && sentText) {
-      const locRow = rDoc.createElement("div");
-      locRow.className = "lector-ask-loc-row";
-
-      const locTag = rDoc.createElement("button");
-      locTag.className = "lector-ask-loc-tag";
-      locTag.title = "点击定位回原句";
-      locTag.innerHTML = `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="8" cy="8" r="5.5"/><circle cx="8" cy="8" r="1.8" fill="currentColor" stroke="none"/></svg><span>第 ${this.pageIndex.pageNumber} 页 · 第 ${this.currentSentenceIdx + 1} 句</span>`;
-      locTag.onclick = () => this.locateActiveSentence();
-
-      locRow.appendChild(locTag);
-      ctxBox.appendChild(locRow);
+      const locBtn = rDoc.createElement("button");
+      locBtn.className = "inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] border-0 bg-lector-accent-soft text-lector-accent text-[11px] font-medium cursor-pointer hover:opacity-85";
+      locBtn.title = "点击定位回原句";
+      locBtn.textContent = `第 ${this.pageIndex.pageNumber} 页 · 第 ${this.currentSentenceIdx + 1} 句`;
+      locBtn.onclick = () => this.locateActiveSentence();
+      ctxBox.appendChild(locBtn);
     }
+    const sentDiv = rDoc.createElement("div");
+    sentDiv.className = "font-serif-paper text-[13.5px] leading-[1.6] text-lector-text break-words";
+    sentDiv.textContent = sentText || "请先在 PDF 中选中一句";
+    ctxBox.appendChild(sentDiv);
+    main.appendChild(ctxBox);
 
-    const sentEl = rDoc.createElement("div");
-    sentEl.className = "lector-ask-sentence";
-    sentEl.textContent = sentText || "请先在 PDF 中选中一句";
-    ctxBox.appendChild(sentEl);
-
-    // 3. Messages area (Unboxed AI Prose + Unboxed Editorial 注释建议)
+    // Messages Area OR Calm Centered Unconfigured Empty State
     const msgList = rDoc.createElement("div");
-    msgList.className = "lector-ask-messages";
+    msgList.className = "flex-1 overflow-y-auto px-4 py-3.5 flex flex-col gap-3.5";
 
-    if (history.length === 0 && !isLoading) {
-      const chipsWrap = rDoc.createElement("div");
-      chipsWrap.className = "lector-ask-chips";
-      const presets = [
-        { label: "解释关键词与语境义", q: "请结合本文语境，解释这句话里的关键术语、熟词生义或难理解的表达。" },
-        { label: "拆解语法与句式", q: "这句话的语法结构和逻辑层次是怎么组织的？为什么这样翻译？" },
-        { label: "与上下文的关联", q: "这句话和前后文是什么逻辑关系？作者在这里想表达什么核心意思？" }
-      ];
-      for (const preset of presets) {
-        const chip = rDoc.createElement("button");
-        chip.className = "lector-ask-chip";
-        chip.textContent = preset.label;
-        chip.onclick = () => this.submitAskQuestion(preset.q);
-        chipsWrap.appendChild(chip);
+    if (isUnconfigured && history.length === 0) {
+      msgList.className = "flex-1 flex flex-col items-center justify-center px-6 text-center gap-2.5";
+      msgList.innerHTML = `
+        <span class="text-lector-muted">${LECTOR_SVG.plug}</span>
+        <div class="text-[13px] text-lector-secondary">接入模型后即可提问</div>
+        <button id="lask-go-prov" class="${LECTOR_CLS.btnSoft} text-lector-accent mt-0.5">配置供应商</button>
+      `;
+      msgList.querySelector("#lask-go-prov").onclick = () => {
+        this.saveSidebarMode("providers");
+        this.renderAskPanelContent(false);
+      };
+    } else {
+      if (history.length === 0 && !isLoading) {
+        const chipsWrap = rDoc.createElement("div");
+        chipsWrap.className = "flex flex-wrap gap-1.5 py-0.5";
+        const presets = [
+          { label: "解释关键词与语境义", q: "请结合本文语境，解释这句话里的关键术语、熟词生义或难理解的表达。" },
+          { label: "拆解语法与句式", q: "这句话的语法结构和逻辑层次是怎么组织的？为什么这样翻译？" },
+          { label: "与上下文的关联", q: "这句话和前后文是什么逻辑关系？作者在这里想表达什么核心意思？" }
+        ];
+        for (const preset of presets) {
+          const chip = rDoc.createElement("button");
+          chip.className = "h-[28px] px-2.5 rounded-full border border-lector-hairline bg-lector-hover hover:bg-lector-active text-[12px] text-lector-secondary hover:text-lector-text cursor-pointer transition-colors";
+          chip.textContent = preset.label;
+          chip.onclick = () => this.submitAskQuestion(preset.q);
+          chipsWrap.appendChild(chip);
+        }
+        msgList.appendChild(chipsWrap);
       }
-      msgList.appendChild(chipsWrap);
+
+      history.forEach((turn) => {
+        const uEl = rDoc.createElement("div");
+        uEl.className = "self-end max-w-[88%] px-3 py-2 rounded-[13px] rounded-br-[4px] bg-lector-accent-soft text-lector-text text-[13.5px] leading-[1.55] break-words";
+        uEl.textContent = turn.question;
+        msgList.appendChild(uEl);
+
+        const turnBlock = rDoc.createElement("div");
+        turnBlock.className = "flex flex-col";
+
+        if (turn.errorObj || turn.error) {
+          const info = formatLectorErrorSummary(turn.errorObj || turn.error);
+          const errCard = rDoc.createElement("div");
+          errCard.className = "rounded-[12px] border border-lector-hairline bg-lector-control px-3.5 py-3 space-y-2.5";
+          errCard.innerHTML = `
+            <div class="flex items-center justify-between gap-2">
+              <div class="flex items-center gap-2 min-w-0">
+                <span class="text-lector-danger shrink-0 flex items-center">${LECTOR_SVG.alert}</span>
+                <span class="text-[13px] text-lector-text truncate">${escapeHtml(info.title)}</span>
+              </div>
+              <button data-err-det="1" class="inline-flex items-center gap-0.5 h-[22px] px-1.5 -mr-1 rounded-[5px] border-0 bg-transparent text-[11.5px] text-lector-muted hover:text-lector-secondary hover:bg-lector-hover cursor-pointer shrink-0 transition-colors">
+                <span>详情</span>
+                <span class="transition-transform ${turn.showDetail ? "rotate-90" : ""}">${LECTOR_SVG.chevronRight}</span>
+              </button>
+            </div>
+            <div class="flex items-center gap-1.5 flex-wrap">
+              ${info.isUnconfigured || info.isAuth
+                ? `<button data-err-cfg="1" class="${LECTOR_CLS.pillAction} text-lector-accent">去配置${info.providerName ? ` ${escapeHtml(info.providerName)}` : ""}</button>`
+                : `<button data-err-retry="1" class="${LECTOR_CLS.pillAction} text-lector-text">${LECTOR_SVG.refresh}<span>重试</span></button>`}
+              ${!info.isUnconfigured ? `<button data-err-sw="1" class="${LECTOR_CLS.pillAction} text-lector-secondary hover:text-lector-text"><span>换模型</span>${LECTOR_SVG.chevron}</button>` : ""}
+            </div>
+            ${turn.showDetail ? `<div class="pt-2 border-t border-lector-hairline font-mono-code text-[11px] leading-[1.5] text-lector-muted break-all">${escapeHtml(info.rawDetail)}</div>` : ""}
+          `;
+          errCard.querySelector("[data-err-det]").onclick = () => {
+            turn.showDetail = !turn.showDetail;
+            this.renderAskPanelContent(false);
+          };
+          const retryB = errCard.querySelector("[data-err-retry]");
+          if (retryB) retryB.onclick = () => this.retryAskTurn(turn);
+          const cfgB = errCard.querySelector("[data-err-cfg]");
+          if (cfgB) cfgB.onclick = () => {
+            this.saveSidebarMode("providers");
+            this.renderAskPanelContent(false);
+            if (info.providerId) this.openProviderModal(info.providerId);
+          };
+          const swB = errCard.querySelector("[data-err-sw]");
+          if (swB) {
+            swB.onclick = (e) => {
+              e.stopPropagation();
+              this.openLectorPopover(
+                {
+                  id: `err-sw-${turn.createdAt}`,
+                  kind: "model",
+                  align: "left",
+                  placement: "bottom",
+                  current: effAskModelKey,
+                  withEffort: true,
+                  effortValue: effAskEffort,
+                  onEffort: (ev) => {
+                    this.saveAskEffort(ev);
+                    this.renderAskPanelContent(false);
+                  },
+                  onSelect: (v) => {
+                    this.saveAskModel(v);
+                    this.retryAskTurn(turn);
+                  }
+                },
+                e.currentTarget
+              );
+            };
+          }
+          turnBlock.appendChild(errCard);
+        } else if (turn.pending) {
+          const loadBox = rDoc.createElement("div");
+          loadBox.className = "space-y-2.5 py-1";
+          loadBox.innerHTML = `
+            <div class="inline-flex items-center gap-2 text-[12px]">
+              <span class="w-1.5 h-1.5 rounded-full bg-lector-accent animate-pulse"></span>
+              <span class="l-shimmer-text font-medium">正在生成解答</span>
+            </div>
+            <div class="space-y-2">
+              <div class="l-skel-bar w-[92%]"></div>
+              <div class="l-skel-bar w-[76%]"></div>
+              <div class="l-skel-bar w-[52%]"></div>
+            </div>
+          `;
+          turnBlock.appendChild(loadBox);
+        } else {
+          const ansWrap = rDoc.createElement("div");
+          ansWrap.className = "lector-ask-ai-prose";
+          this.appendFormattedAnswerText(rDoc, ansWrap, turn.answer);
+          turnBlock.appendChild(ansWrap);
+
+          if (turn.annotation) {
+            turnBlock.appendChild(this.buildAnnotationSection(rDoc, turn));
+          }
+        }
+
+        msgList.appendChild(turnBlock);
+      });
     }
 
-    history.forEach((turn) => {
-      const uEl = rDoc.createElement("div");
-      uEl.className = "lector-ask-user-msg";
-      uEl.textContent = turn.question;
-      msgList.appendChild(uEl);
+    main.appendChild(msgList);
 
-      const turnBlock = rDoc.createElement("div");
-      turnBlock.className = "lector-ask-turn-block";
-
-      if (turn.error) {
-        const errDiv = rDoc.createElement("div");
-        errDiv.style.cssText = "color:#DC2626;font-size:13.5px;";
-        errDiv.textContent = turn.error;
-        turnBlock.appendChild(errDiv);
-      } else if (turn.pending) {
-        turnBlock.appendChild(this.buildLoadingIndicator(rDoc, "ask"));
-      } else {
-        const ansWrap = rDoc.createElement("div");
-        ansWrap.className = "lector-ask-ai-prose";
-        this.appendFormattedAnswerText(rDoc, ansWrap, turn.answer);
-        turnBlock.appendChild(ansWrap);
-
-        if (turn.annotation) {
-          turnBlock.appendChild(this.buildAnnotationSection(rDoc, turn));
-        }
-      }
-
-      msgList.appendChild(turnBlock);
-    });
-
-    // 4. Modern Rounded Composer (Upward Auto-Grow + Embedded Model Selector & Circular Send Button)
+    // 4. Unified Borderless-Footer Composer (NO top hairline divider, 2-line spacious input, left-aligned brand logo trigger, 26px send circle)
     const footer = rDoc.createElement("div");
-    footer.className = "lector-ask-footer";
+    footer.className = "px-3 pb-3 pt-1 shrink-0";
 
     const composer = rDoc.createElement("div");
-    composer.className = "lector-ask-composer";
+    composer.className = `rounded-[16px] border border-lector-border bg-lector-control px-3.5 pt-3 pb-2.5 flex flex-col gap-2 transition-colors ${isUnconfigured ? "opacity-55" : "focus-within:border-lector-focus"}`;
 
     const input = rDoc.createElement("textarea");
-    input.className = "lector-ask-textarea";
-    input.rows = 1;
-    input.placeholder = "输入你的疑问";
+    input.rows = 2;
+    input.className = "w-full min-h-[44px] max-h-[132px] border-0 bg-transparent text-[13.5px] leading-[1.6] text-lector-text placeholder:text-lector-muted resize-none outline-none p-0 disabled:cursor-not-allowed";
+    input.placeholder = isUnconfigured ? "请先配置供应商" : "输入你的疑问";
     input.value = this.askInputDraft || "";
-    input.disabled = isLoading;
+    input.disabled = isLoading || isUnconfigured;
+
+    const bar = rDoc.createElement("div");
+    bar.className = "flex items-center justify-between gap-2";
+
+    const modelTrigger = rDoc.createElement("button");
+    modelTrigger.className = `${LECTOR_CLS.selectGhost} -ml-2 max-w-[240px]`;
+    modelTrigger.title = "切换模型与思考强度";
+    modelTrigger.innerHTML = isUnconfigured
+      ? `<span class="text-lector-muted">未配置模型</span>`
+      : this.formatModelTriggerHtml(cfg, catalog, effAskModelKey, false, effAskEffort);
+
+    modelTrigger.onclick = (e) => {
+      e.stopPropagation();
+      if (isUnconfigured) {
+        this.saveSidebarMode("providers");
+        this.renderAskPanelContent(false);
+        return;
+      }
+      this.openLectorPopover(
+        {
+          id: "ask-composer-model",
+          kind: "model",
+          align: "left",
+          placement: "top",
+          current: effAskModelKey,
+          withEffort: true,
+          effortValue: effAskEffort,
+          onEffort: (ev) => {
+            this.saveAskEffort(ev);
+            this.renderAskPanelContent(false);
+          },
+          onSelect: (v) => {
+            this.saveAskModel(v);
+            this.renderAskPanelContent(false);
+          }
+        },
+        e.currentTarget
+      );
+    };
 
     const sendBtn = rDoc.createElement("button");
-    sendBtn.className = "lector-send-circle";
+    sendBtn.className = "w-[26px] h-[26px] rounded-full border-0 bg-lector-send-bg text-lector-send-fg inline-flex items-center justify-center shrink-0 cursor-pointer hover:opacity-90 disabled:opacity-30 disabled:cursor-not-allowed transition-opacity";
     sendBtn.title = "发送";
 
     const syncSendState = () => {
@@ -8880,16 +9375,16 @@ class LectorReaderController {
         sendBtn.innerHTML = "";
         sendBtn.appendChild(this.buildButtonSpinner(rDoc));
       } else {
-        const hasText = input.value.trim().length > 0;
-        sendBtn.disabled = !hasText;
-        sendBtn.innerHTML = `<svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 13V3"/><path d="M3.5 7.5L8 3l4.5 4.5"/></svg>`;
+        sendBtn.disabled = isUnconfigured || input.value.trim().length === 0;
+        sendBtn.innerHTML = LECTOR_SVG.send;
       }
     };
 
     const autoGrow = () => {
       input.style.height = "auto";
-      input.style.height = `${Math.min(140, Math.max(24, input.scrollHeight))}px`;
+      input.style.height = `${Math.min(132, Math.max(44, input.scrollHeight))}px`;
     };
+
     input.oninput = () => {
       this.askInputDraft = input.value;
       autoGrow();
@@ -8899,14 +9394,16 @@ class LectorReaderController {
       if (ev.key === "Escape") {
         ev.preventDefault();
         ev.stopPropagation();
-        this.closeAskPanel();
+        if (this.activePop) this.closeLectorPopover();
+        else if (this.modalKind) this.closeLectorModal();
+        else this.closeAskPanel();
         return;
       }
       if (ev.key === "Enter" && !ev.shiftKey && !ev.isComposing) {
         ev.preventDefault();
         ev.stopPropagation();
         const q = input.value.trim();
-        if (q && !isLoading) {
+        if (q && !isLoading && !isUnconfigured) {
           this.askInputDraft = "";
           this.submitAskQuestion(q);
         }
@@ -8915,251 +9412,24 @@ class LectorReaderController {
 
     sendBtn.onclick = () => {
       const q = input.value.trim();
-      if (q && !isLoading) {
+      if (q && !isLoading && !isUnconfigured) {
         this.askInputDraft = "";
         this.submitAskQuestion(q);
       }
     };
 
-    // Bottom bar inside composer: decoupled Model Picker + Thinking Effort Picker on left, Send button on right
-    const composerBar = rDoc.createElement("div");
-    composerBar.className = "lector-ask-composer-bar";
-
-    const controlsWrap = rDoc.createElement("div");
-    controlsWrap.className = "lector-composer-controls";
-
-    const activeModelMeta = this.getSelectedAskModelMeta();
-    const supportedEfforts = Array.isArray(activeModelMeta?.efforts) ? activeModelMeta.efforts : [];
-    const activeEffort = this.getEffectiveAskEffort();
-
-    const makeIntensityBarsSvg = (level) => {
-      const a1 = level >= 1 ? "1" : "0.24";
-      const a2 = level >= 2 ? "1" : "0.24";
-      const a3 = level >= 3 ? "1" : "0.24";
-      const a4 = level >= 4 ? "1" : "0.24";
-      return `<svg width="13" height="13" viewBox="0 0 16 16" fill="currentColor"><rect x="2" y="10" width="2.2" height="4" rx="1" opacity="${a1}"/><rect x="5.6" y="7.5" width="2.2" height="6.5" rx="1" opacity="${a2}"/><rect x="9.2" y="5" width="2.2" height="9" rx="1" opacity="${a3}"/><rect x="12.8" y="2.5" width="2.2" height="11.5" rx="1" opacity="${a4}"/></svg>`;
-    };
-
-    const checkSvg = `<svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3.5 8.5L6.5 11.5L12.5 4.5"/></svg>`;
-    const chevronSvg = `<svg width="10" height="10" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg>`;
-
-    let activePopover = null;
-    let activeTriggerBtn = null;
-    const closeAllPopovers = () => {
-      if (activePopover) {
-        activePopover.remove();
-        activePopover = null;
-      }
-      if (activeTriggerBtn) {
-        activeTriggerBtn.classList.remove("open");
-        activeTriggerBtn = null;
-      }
-    };
-
-    // 1. Model Picker Pill
-    const modelWrap = rDoc.createElement("div");
-    modelWrap.className = "lector-picker-wrap";
-
-    const modelBtn = rDoc.createElement("button");
-    modelBtn.className = "lector-picker-pill";
-    modelBtn.title = activeModelMeta ? `${activeModelMeta.providerName || ""} · ${activeModelMeta.name}` : "选择问答模型";
-    modelBtn.innerHTML = `<svg width="12" height="12" viewBox="0 0 16 16" fill="none" style="flex-shrink:0;"><path d="M8 1.5l1.55 4.35L14 7.5l-4.45 1.65L8 13.5l-1.55-4.35L2 7.5l4.45-1.65L8 1.5z" fill="#3B82F6"/></svg><span class="lector-picker-text"></span>${chevronSvg}`;
-    modelBtn.querySelector(".lector-picker-text").textContent = this.getSelectedAskModelLabel();
-
-    modelBtn.onclick = (ev) => {
-      ev.stopPropagation();
-      const wasSame = activeTriggerBtn === modelBtn;
-      closeAllPopovers();
-      if (wasSame) return;
-
-      const menu = rDoc.createElement("div");
-      menu.className = "lector-popover-menu";
-
-      if (!this.availableModels.length) {
-        const empty = rDoc.createElement("div");
-        empty.className = "lector-muted";
-        empty.style.cssText = "padding:10px 8px;font-size:12px;text-align:center;";
-        empty.textContent = "尚未启用任何模型";
-        menu.appendChild(empty);
-      } else {
-        const groups = [];
-        const groupMap = new Map();
-        for (const m of this.availableModels) {
-          const gName = m.providerName || "可用模型";
-          if (!groupMap.has(gName)) {
-            const arr = [];
-            groupMap.set(gName, arr);
-            groups.push({ name: gName, items: arr });
-          }
-          groupMap.get(gName).push(m);
-        }
-
-        for (const g of groups) {
-          const gTitle = rDoc.createElement("div");
-          gTitle.className = "lector-popover-group-title";
-          gTitle.textContent = g.name;
-          menu.appendChild(gTitle);
-
-          for (const m of g.items) {
-            const isSel = m.id === this.selectedAskModel;
-            const opt = rDoc.createElement("button");
-            opt.className = isSel ? "lector-popover-opt selected" : "lector-popover-opt";
-            opt.title = m.fullName || m.name;
-
-            const mainPart = rDoc.createElement("span");
-            mainPart.className = "lector-popover-opt-main";
-            const nameSpan = rDoc.createElement("span");
-            nameSpan.className = "lector-popover-opt-name";
-            nameSpan.textContent = m.name;
-            mainPart.appendChild(nameSpan);
-
-            if (m.tag) {
-              const tagSpan = rDoc.createElement("span");
-              tagSpan.className = "lector-popover-tag";
-              tagSpan.textContent = m.tag;
-              mainPart.appendChild(tagSpan);
-            }
-
-            opt.appendChild(mainPart);
-            if (isSel) {
-              const chk = rDoc.createElement("span");
-              chk.className = "lector-popover-check";
-              chk.innerHTML = checkSvg;
-              opt.appendChild(chk);
-            }
-
-            opt.onclick = (e) => {
-              e.stopPropagation();
-              this.saveAskModel(m.id);
-              closeAllPopovers();
-              this.renderAskPanelContent(false);
-            };
-            menu.appendChild(opt);
-          }
-        }
-      }
-
-      const divLine = rDoc.createElement("div");
-      divLine.className = "lector-popover-divider";
-      const manageBtn = rDoc.createElement("button");
-      manageBtn.className = "lector-popover-footer-btn";
-      manageBtn.innerHTML = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><span>管理服务商与模型</span>`;
-      manageBtn.onclick = (e) => {
-        e.stopPropagation();
-        closeAllPopovers();
-        this.saveSidebarMode("settings");
-        this.renderAskPanelContent(false);
-      };
-      menu.append(divLine, manageBtn);
-
-      modelWrap.appendChild(menu);
-      modelBtn.classList.add("open");
-      activePopover = menu;
-      activeTriggerBtn = modelBtn;
-
-      const onOutside = () => {
-        closeAllPopovers();
-        rDoc.removeEventListener("click", onOutside);
-      };
-      setTimeout(() => rDoc.addEventListener("click", onOutside), 0);
-    };
-
-    modelWrap.appendChild(modelBtn);
-    controlsWrap.appendChild(modelWrap);
-
-    // 2. Independent Thinking Effort Pill (only for models that support configurable effort)
-    if (supportedEfforts.length > 0) {
-      const effortWrap = rDoc.createElement("div");
-      effortWrap.className = "lector-picker-wrap";
-
-      const curMeta = THINKING_EFFORT_META[activeEffort] || THINKING_EFFORT_META.low;
-      const isStrong = activeEffort === "high" || activeEffort === "xhigh";
-
-      const effortBtn = rDoc.createElement("button");
-      effortBtn.className = isStrong ? "lector-picker-pill effort-strong" : "lector-picker-pill";
-      effortBtn.title = `思考强度：${curMeta.label}（${curMeta.desc}）`;
-      effortBtn.innerHTML = `${makeIntensityBarsSvg(curMeta.level)}<span>${curMeta.label}</span>${chevronSvg}`;
-
-      effortBtn.onclick = (ev) => {
-        ev.stopPropagation();
-        const wasSame = activeTriggerBtn === effortBtn;
-        closeAllPopovers();
-        if (wasSame) return;
-
-        const menu = rDoc.createElement("div");
-        menu.className = "lector-popover-menu effort-menu";
-
-        const eHead = rDoc.createElement("div");
-        eHead.className = "lector-popover-group-title";
-        eHead.textContent = "思考强度";
-        menu.appendChild(eHead);
-
-        for (const eid of supportedEfforts) {
-          const meta = THINKING_EFFORT_META[eid];
-          if (!meta) continue;
-          const isSel = eid === activeEffort;
-          const opt = rDoc.createElement("button");
-          opt.className = isSel ? "lector-popover-opt selected" : "lector-popover-opt";
-
-          const left = rDoc.createElement("span");
-          left.className = "lector-popover-opt-main";
-          left.innerHTML = `<span style="display:inline-flex;color:${isSel ? "#2563EB" : "inherit"};opacity:${isSel ? "1" : "0.7"};">${makeIntensityBarsSvg(meta.level)}</span><div><div style="font-size:12.5px;line-height:1.25;">${meta.label}</div><div class="lector-muted" style="font-size:10.5px;font-weight:400;line-height:1.3;">${meta.desc}</div></div>`;
-          opt.appendChild(left);
-
-          if (isSel) {
-            const chk = rDoc.createElement("span");
-            chk.className = "lector-popover-check";
-            chk.innerHTML = checkSvg;
-            opt.appendChild(chk);
-          }
-
-          opt.onclick = (e) => {
-            e.stopPropagation();
-            this.saveAskEffort(eid);
-            closeAllPopovers();
-            this.renderAskPanelContent(false);
-          };
-          menu.appendChild(opt);
-        }
-
-        effortWrap.appendChild(menu);
-        try {
-          const btnRect = effortBtn.getBoundingClientRect();
-          const compRect = composer.getBoundingClientRect();
-          if (btnRect.left + 212 > compRect.right) {
-            menu.style.left = "auto";
-            menu.style.right = "0px";
-          }
-        } catch (_) {}
-        effortBtn.classList.add("open");
-        activePopover = menu;
-        activeTriggerBtn = effortBtn;
-
-        const onOutside = () => {
-          closeAllPopovers();
-          rDoc.removeEventListener("click", onOutside);
-        };
-        setTimeout(() => rDoc.addEventListener("click", onOutside), 0);
-      };
-
-      effortWrap.appendChild(effortBtn);
-      controlsWrap.appendChild(effortWrap);
-    }
-
-    composerBar.append(controlsWrap, sendBtn);
-    composer.append(input, composerBar);
+    bar.append(modelTrigger, sendBtn);
+    composer.append(input, bar);
     footer.appendChild(composer);
-    main.append(header, ctxBox, msgList, footer);
+    main.appendChild(footer);
     panel.append(rail, main);
 
     syncSendState();
     autoGrow();
     msgList.scrollTop = msgList.scrollHeight;
 
-    if (shouldFocusInput && !isLoading) {
-      setTimeout(() => {
-        if (input.isConnected) input.focus();
-      }, 20);
+    if (shouldFocusInput && !isLoading && !isUnconfigured) {
+      setTimeout(() => { if (input.isConnected) input.focus(); }, 20);
     }
   }
 
@@ -9174,180 +9444,6 @@ class LectorReaderController {
       sw.textContent = "A";
     }
     return sw;
-  }
-
-  buildAnnotationStyleSettingsView(rDoc) {
-    const view = rDoc.createElement("div");
-    view.className = "lector-style-view";
-
-    const cfg = this.annotationStyleConfig;
-
-    // 1. Template Picker Block
-    const tplBlock = rDoc.createElement("div");
-    tplBlock.className = "lector-style-block";
-
-    const tplHead = rDoc.createElement("div");
-    tplHead.className = "lector-style-heading";
-    tplHead.innerHTML = `<span>注释样式模板</span><span class="lector-muted" style="font-weight:400;font-size:11.5px;">${cfg.templateId === "custom" ? "自定义" : (ANNOTATION_STYLE_TEMPLATES[cfg.templateId]?.name || "默认分层")}</span>`;
-
-    const tplGrid = rDoc.createElement("div");
-    tplGrid.className = "lector-tpl-grid";
-
-    for (const key of ["default", "classic_highlight", "minimal_underline"]) {
-      const tpl = ANNOTATION_STYLE_TEMPLATES[key];
-      const btn = rDoc.createElement("button");
-      btn.className = cfg.templateId === key ? "lector-tpl-btn active" : "lector-tpl-btn";
-      btn.textContent = tpl.name;
-      btn.title = tpl.desc;
-      btn.onclick = () => {
-        this.saveAnnotationStyleConfig(cloneTemplateConfig(key));
-        this.readoptStatusMsg = "";
-        this.renderAskPanelContent(false);
-      };
-      tplGrid.appendChild(btn);
-    }
-
-    tplBlock.append(tplHead, tplGrid);
-
-    // 2. Per-Category Customizer Block
-    const catBlock = rDoc.createElement("div");
-    catBlock.className = "lector-style-block";
-
-    const catHead = rDoc.createElement("div");
-    catHead.className = "lector-style-heading";
-    catHead.innerHTML = `<span>语义类别映射</span><span class="lector-muted" style="font-weight:400;font-size:11.5px;">5 类</span>`;
-    catBlock.appendChild(catHead);
-
-    for (const cat of ANNOTATION_CATEGORIES) {
-      const style = this.getStyleForCategory(cat.id);
-      const row = rDoc.createElement("div");
-      row.className = "lector-cat-row";
-
-      const top = rDoc.createElement("div");
-      top.className = "lector-cat-row-top";
-
-      const left = rDoc.createElement("div");
-      left.style.cssText = "display:flex;align-items:center;gap:7px;";
-      left.appendChild(this.createCategorySwatchEl(rDoc, style));
-
-      const nameWrap = rDoc.createElement("div");
-      nameWrap.innerHTML = `<div style="font-size:13px;font-weight:600;line-height:1.25;">${cat.label}</div><div class="lector-muted" style="font-size:11px;line-height:1.3;">${cat.desc}</div>`;
-      left.appendChild(nameWrap);
-
-      const typeWrap = rDoc.createElement("div");
-      typeWrap.style.cssText = "display:inline-flex;gap:3px;flex-shrink:0;";
-
-      const hlBtn = rDoc.createElement("button");
-      hlBtn.className = style.type === "highlight" ? "lector-btn lector-btn-active" : "lector-btn";
-      hlBtn.style.padding = "2px 7px";
-      hlBtn.textContent = "高亮";
-      hlBtn.onclick = () => {
-        const next = JSON.parse(JSON.stringify(this.annotationStyleConfig));
-        next.templateId = "custom";
-        next.categories[cat.id].type = "highlight";
-        this.saveAnnotationStyleConfig(next);
-        this.readoptStatusMsg = "";
-        this.renderAskPanelContent(false);
-      };
-
-      const ulBtn = rDoc.createElement("button");
-      ulBtn.className = style.type === "underline" ? "lector-btn lector-btn-active" : "lector-btn";
-      ulBtn.style.padding = "2px 7px";
-      ulBtn.textContent = "下划线";
-      ulBtn.onclick = () => {
-        const next = JSON.parse(JSON.stringify(this.annotationStyleConfig));
-        next.templateId = "custom";
-        next.categories[cat.id].type = "underline";
-        this.saveAnnotationStyleConfig(next);
-        this.readoptStatusMsg = "";
-        this.renderAskPanelContent(false);
-      };
-
-      typeWrap.append(hlBtn, ulBtn);
-      top.append(left, typeWrap);
-
-      const dots = rDoc.createElement("div");
-      dots.className = "lector-color-dots";
-      for (const col of ZOTERO_ANNOTATION_COLORS) {
-        const dot = rDoc.createElement("button");
-        dot.className = style.color.toLowerCase() === col.hex.toLowerCase() ? "lector-color-dot active" : "lector-color-dot";
-        dot.style.background = col.hex;
-        dot.title = col.name;
-        dot.onclick = () => {
-          const next = JSON.parse(JSON.stringify(this.annotationStyleConfig));
-          next.templateId = "custom";
-          next.categories[cat.id].color = col.hex;
-          this.saveAnnotationStyleConfig(next);
-          this.readoptStatusMsg = "";
-          this.renderAskPanelContent(false);
-        };
-        dots.appendChild(dot);
-      }
-
-      row.append(top, dots);
-      catBlock.appendChild(row);
-    }
-
-    // 3. Re-adopt & Backfill Manual Annotations Block
-    const readoptBlock = rDoc.createElement("div");
-    readoptBlock.className = "lector-style-block";
-
-    const scan = this.scanCurrentPaperTextAnnotations();
-
-    const rHead = rDoc.createElement("div");
-    rHead.className = "lector-style-heading";
-    rHead.innerHTML = `<span>重新采纳与旧注释纳管</span>`;
-
-    const summary = rDoc.createElement("div");
-    summary.className = "lector-muted";
-    summary.style.cssText = "font-size:12px;line-height:1.55;";
-    summary.textContent = `当前论文共 ${scan.total} 条文本注释：${scan.indexed.length} 条已建档，${scan.unmanaged.length} 条手动未纳管。`;
-
-    readoptBlock.append(rHead, summary);
-
-    if (this.readoptBusyMsg) {
-      const busyRow = rDoc.createElement("div");
-      busyRow.className = "lector-loading-row";
-      const d = rDoc.createElement("span");
-      d.className = "lector-loading-dot";
-      const txt = rDoc.createElement("span");
-      txt.className = "lector-shimmer-text";
-      txt.textContent = this.readoptBusyMsg;
-      busyRow.append(d, txt);
-      readoptBlock.appendChild(busyRow);
-    } else {
-      const actions = rDoc.createElement("div");
-      actions.style.cssText = "display:flex;flex-wrap:wrap;gap:8px;";
-
-      const allBtn = rDoc.createElement("button");
-      allBtn.className = "lector-btn lector-btn-primary";
-      allBtn.style.cssText = "padding:6px 12px;font-size:12.5px;";
-      allBtn.disabled = scan.total === 0;
-      allBtn.textContent = scan.unmanaged.length > 0 ? "重新采纳并纳管旧注释" : "重新采纳全部注释";
-      allBtn.onclick = () => this.readoptPaperAnnotations(true);
-      actions.appendChild(allBtn);
-
-      if (scan.indexed.length > 0 && scan.unmanaged.length > 0) {
-        const indexedOnlyBtn = rDoc.createElement("button");
-        indexedOnlyBtn.className = "lector-btn";
-        indexedOnlyBtn.style.cssText = "padding:6px 10px;font-size:12px;";
-        indexedOnlyBtn.textContent = "仅刷新已建档";
-        indexedOnlyBtn.onclick = () => this.readoptPaperAnnotations(false);
-        actions.appendChild(indexedOnlyBtn);
-      }
-
-      readoptBlock.appendChild(actions);
-    }
-
-    if (this.readoptStatusMsg) {
-      const status = rDoc.createElement("div");
-      status.style.cssText = `font-size:12px;line-height:1.5;color:${this.readoptStatusMsg.startsWith("采纳失败") ? "#DC2626" : "#059669"};`;
-      status.textContent = this.readoptStatusMsg;
-      readoptBlock.appendChild(status);
-    }
-
-    view.append(tplBlock, catBlock, readoptBlock);
-    return view;
   }
 
   buildAnnotationSection(rDoc, turn) {
@@ -9681,13 +9777,70 @@ class LectorReaderController {
     return section;
   }
 
+  async executeAskTurnRequest(turn, sentText, priorPairs) {
+    this.askLoadingSentence = sentText;
+    turn.pending = true;
+    turn.error = null;
+    turn.errorObj = null;
+    turn.showDetail = false;
+    this.renderAskPanelContent(false);
+
+    const cfg = loadBackendConfig();
+    const askModelKey = resolveEffectiveSceneModelKey(cfg, "ask");
+    const askEffort = resolveEffectiveSceneEffort(cfg, "ask");
+
+    try {
+      const res = await daemonRequest("/api/sentence/ask", "POST", {
+        pdfPath: this.pdfPath || "",
+        title: this.paperTitle || "",
+        pageNumber: turn.pageNumber || this.activePageNumber || 1,
+        sentenceIdx: Math.max(0, turn.sentenceIdx ?? this.currentSentenceIdx),
+        sentence: sentText,
+        translation: this.getJoinedCurrentTranslation(),
+        surroundingParagraph: this.activeParagraph || "",
+        model: askModelKey || "",
+        effort: askEffort,
+        question: turn.question,
+        history: priorPairs
+      });
+      turn.pending = false;
+      turn.id = res.qaId || null;
+      turn.answer = res.answer || "";
+      turn.annotation = res.annotation && res.annotation.note ? res.annotation : null;
+    } catch (err) {
+      turn.pending = false;
+      turn.errorObj = classifyLLMError(err);
+      turn.error = turn.errorObj.message || "请求失败";
+    } finally {
+      if (this.askLoadingSentence === sentText) {
+        this.askLoadingSentence = null;
+      }
+      if (this.askPanelEl) {
+        this.renderAskPanelContent(true);
+      }
+    }
+  }
+
+  async retryAskTurn(turn) {
+    if (!turn || turn.pending) return;
+    const sentText = turn.sentenceText || this.activeSentenceText;
+    if (!sentText) return;
+    const history = this.askHistoryMap.get(sentText) || [];
+    const idx = history.indexOf(turn);
+    const priorPairs = history
+      .slice(0, idx >= 0 ? idx : history.length)
+      .filter((t) => !t.pending && !t.error && !t.errorObj && t.answer)
+      .map((t) => ({ question: t.question, answer: t.answer }));
+    await this.executeAskTurnRequest(turn, sentText, priorPairs);
+  }
+
   async submitAskQuestion(question) {
     const sentText = this.activeSentenceText;
     if (!sentText) return;
 
     const history = this.askHistoryMap.get(sentText) || [];
     const priorPairs = history
-      .filter((t) => !t.pending && !t.error && t.answer)
+      .filter((t) => !t.pending && !t.error && !t.errorObj && t.answer)
       .map((t) => ({ question: t.question, answer: t.answer }));
 
     const turn = {
@@ -9697,6 +9850,8 @@ class LectorReaderController {
       annotation: null,
       pending: true,
       error: null,
+      errorObj: null,
+      showDetail: false,
       sentenceText: sentText,
       pageNumber: this.activePageNumber,
       sentenceIdx: Math.max(0, this.currentSentenceIdx),
@@ -9704,38 +9859,7 @@ class LectorReaderController {
     };
     history.push(turn);
     this.askHistoryMap.set(sentText, history);
-    this.askLoadingSentence = sentText;
-    this.renderAskPanelContent(false);
-
-    try {
-      const res = await daemonRequest("/api/sentence/ask", "POST", {
-        pdfPath: this.pdfPath || "",
-        title: this.paperTitle || "",
-        pageNumber: this.activePageNumber || 1,
-        sentenceIdx: Math.max(0, this.currentSentenceIdx),
-        sentence: sentText,
-        translation: this.getJoinedCurrentTranslation(),
-        surroundingParagraph: this.activeParagraph || "",
-        model: this.selectedAskModel || "",
-        effort: this.getEffectiveAskEffort(),
-        question,
-        history: priorPairs
-      });
-      turn.pending = false;
-      turn.id = res.qaId || null;
-      turn.answer = res.answer || "";
-      turn.annotation = res.annotation && res.annotation.note ? res.annotation : null;
-    } catch (err) {
-      turn.pending = false;
-      turn.error = err.message || "请求失败";
-    } finally {
-      if (this.askLoadingSentence === sentText) {
-        this.askLoadingSentence = null;
-      }
-      if (this.askPanelEl) {
-        this.renderAskPanelContent(true);
-      }
-    }
+    await this.executeAskTurnRequest(turn, sentText, priorPairs);
   }
 
   resolveAnchorRangeOnPage(anchorText, useFullSentence, sentenceText, pageNumber) {
@@ -10040,8 +10164,70 @@ async function attachQuickEntryToReader(reader) {
 
 function install() {}
 
-function startup({ id }) {
+function loadTailwindStylesheet(rootURI) {
+  if (!rootURI) return;
+  const cssUrl = rootURI.endsWith("/") ? `${rootURI}lector-ui.css` : `${rootURI}/lector-ui.css`;
+  try {
+    if (typeof Zotero?.File?.getContentsFromURL === "function") {
+      const txt = Zotero.File.getContentsFromURL(cssUrl);
+      if (typeof txt === "string" && txt.trim()) {
+        LECTOR_TW_CSS = txt;
+        return;
+      }
+    }
+  } catch (_) {}
+  try {
+    const fetchFn = getPrivilegedFetch();
+    fetchFn(cssUrl)
+      .then((r) => (r.ok ? r.text() : ""))
+      .then((txt) => {
+        if (txt && txt.trim()) {
+          LECTOR_TW_CSS = txt;
+          for (const ctrl of activeControllers.values()) {
+            try { ctrl.ensureTailwindStyleInjected(); } catch (_) {}
+          }
+        }
+      })
+      .catch(() => {});
+  } catch (_) {}
+}
+
+function copyTextToClipboard(text) {
+  const s = String(text || "");
+  if (!s) return;
+  try {
+    if (typeof Components !== "undefined" && Components.classes && Components.interfaces?.nsIClipboardHelper) {
+      Components.classes["@mozilla.org/widget/clipboardhelper;1"]
+        .getService(Components.interfaces.nsIClipboardHelper)
+        .copyString(s);
+      return;
+    }
+  } catch (_) {}
+  try {
+    const win = Services.wm.getMostRecentWindow("navigator:browser");
+    win?.navigator?.clipboard?.writeText?.(s)?.catch?.(() => {});
+  } catch (_) {}
+}
+
+function openExternalURL(url) {
+  const u = String(url || "").trim();
+  if (!u) return;
+  try {
+    if (typeof Zotero?.launchURL === "function") {
+      Zotero.launchURL(u);
+      return;
+    }
+  } catch (_) {}
+  try {
+    const win = Services.wm.getMostRecentWindow("navigator:browser");
+    win?.open?.(u, "_blank", "noopener,noreferrer");
+  } catch (_) {}
+}
+
+function startup({ id, rootURI }) {
   const pluginID = id || PLUGIN_ID;
+  PLUGIN_ROOT_URI = rootURI || "";
+  loadTailwindStylesheet(PLUGIN_ROOT_URI);
 
   if (Array.isArray(Zotero.Reader?._readers)) {
     for (const r of Zotero.Reader._readers) {

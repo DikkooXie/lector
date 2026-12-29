@@ -1,0 +1,207 @@
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+@source "../zotero-plugin/bootstrap.js";
+
+@theme inline {
+  --color-lector-bg: var(--lector-bg);
+  --color-lector-rail: var(--lector-bg-rail);
+  --color-lector-control: var(--lector-bg-control);
+  --color-lector-popover: var(--lector-bg-popover);
+  --color-lector-hover: var(--lector-bg-hover);
+  --color-lector-active: var(--lector-bg-active);
+  --color-lector-hairline: var(--lector-hairline);
+  --color-lector-border: var(--lector-border);
+  --color-lector-focus: var(--lector-border-focus);
+  --color-lector-text: var(--lector-text);
+  --color-lector-secondary: var(--lector-text-secondary);
+  --color-lector-muted: var(--lector-text-muted);
+  --color-lector-accent: var(--lector-accent);
+  --color-lector-accent-soft: var(--lector-accent-soft);
+  --color-lector-live: var(--lector-live);
+  --color-lector-warn: var(--lector-warn);
+  --color-lector-danger: var(--lector-danger);
+  --color-lector-send-bg: var(--lector-send-bg);
+  --color-lector-send-fg: var(--lector-send-fg);
+}
+
+/* ============================================================================
+   Lector Scoped Theme Tokens (Light default, automatic Zotero Dark adaptation)
+   Never leaks global resets into Zotero's native reader chrome.
+   ============================================================================ */
+.lector-scope,
+#lector-ask-panel,
+#lector-modal-root,
+#lector-portal-root,
+#lector-floating-card {
+  --lector-bg: var(--material-sidepane, #F6F7F9);
+  --lector-bg-rail: #EEF0F4;
+  --lector-bg-control: #FFFFFF;
+  --lector-bg-popover: #FFFFFF;
+  --lector-bg-hover: rgba(15, 23, 42, 0.048);
+  --lector-bg-active: rgba(15, 23, 42, 0.085);
+  --lector-hairline: rgba(15, 23, 42, 0.08);
+  --lector-border: rgba(15, 23, 42, 0.13);
+  --lector-border-focus: rgba(37, 99, 235, 0.48);
+  --lector-text: #111827;
+  --lector-text-secondary: #4B5563;
+  --lector-text-muted: #6B7280;
+  --lector-accent: #2563EB;
+  --lector-accent-soft: rgba(37, 99, 235, 0.11);
+  --lector-live: #10B981;
+  --lector-warn: #D97706;
+  --lector-danger: #DC2626;
+  --lector-send-bg: #111827;
+  --lector-send-fg: #FFFFFF;
+  --lector-shadow-popover: 0 12px 28px rgba(15, 23, 42, 0.14), 0 2px 6px rgba(15, 23, 42, 0.06);
+  --lector-shadow-modal: 0 20px 54px rgba(15, 23, 42, 0.22), 0 4px 14px rgba(15, 23, 42, 0.08);
+  --lector-scrim: rgba(15, 23, 42, 0.32);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+@media (prefers-color-scheme: dark) {
+  .lector-scope,
+  #lector-ask-panel,
+  #lector-modal-root,
+  #lector-portal-root,
+  #lector-floating-card {
+    --lector-bg: var(--material-sidepane, #1E2026);
+    --lector-bg-rail: #191B20;
+    --lector-bg-control: #15171C;
+    --lector-bg-popover: #242730;
+    --lector-bg-hover: rgba(255, 255, 255, 0.055);
+    --lector-bg-active: rgba(255, 255, 255, 0.095);
+    --lector-hairline: rgba(255, 255, 255, 0.08);
+    --lector-border: rgba(255, 255, 255, 0.12);
+    --lector-border-focus: rgba(96, 165, 250, 0.55);
+    --lector-text: #ECEEF2;
+    --lector-text-secondary: #9CA3AF;
+    --lector-text-muted: #6E7584;
+    --lector-accent: #60A5FA;
+    --lector-accent-soft: rgba(59, 130, 246, 0.18);
+    --lector-live: #22C55E;
+    --lector-warn: #F59E0B;
+    --lector-danger: #F87171;
+    --lector-send-bg: #ECEEF2;
+    --lector-send-fg: #15171C;
+    --lector-shadow-popover: 0 12px 32px rgba(0, 0, 0, 0.48), 0 2px 6px rgba(0, 0, 0, 0.28);
+    --lector-shadow-modal: 0 22px 60px rgba(0, 0, 0, 0.58), 0 4px 16px rgba(0, 0, 0, 0.34);
+    --lector-scrim: rgba(8, 10, 14, 0.56);
+  }
+}
+
+/* Scoped box-sizing only inside Lector containers */
+#lector-ask-panel *,
+#lector-modal-root *,
+#lector-portal-root * {
+  box-sizing: border-box;
+}
+
+#lector-ask-panel button,
+#lector-modal-root button,
+#lector-portal-root button,
+#lector-ask-panel input,
+#lector-modal-root input,
+#lector-portal-root input,
+#lector-ask-panel textarea,
+#lector-modal-root textarea {
+  font-family: inherit;
+  margin: 0;
+}
+
+/* Unified Switch Primitive */
+.l-sw {
+  width: 30px;
+  height: 17px;
+  border-radius: 999px;
+  background: var(--lector-border);
+  position: relative;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.15s ease;
+}
+.l-sw.on { background: var(--lector-accent); }
+.l-sw-dot {
+  width: 13px;
+  height: 13px;
+  border-radius: 999px;
+  background: #FFFFFF;
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  transition: transform 0.15s cubic-bezier(0.22, 1, 0.36, 1);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.25);
+}
+.l-sw.on .l-sw-dot { transform: translateX(13px); }
+
+/* Smooth Animated Modal Layer */
+.l-modal-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 100020;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: var(--lector-scrim);
+  backdrop-filter: blur(3px);
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.18s ease;
+}
+.l-modal-scrim.open {
+  opacity: 1;
+  pointer-events: auto;
+}
+.l-modal-panel {
+  width: 100%;
+  max-width: 430px;
+  max-height: min(86vh, 660px);
+  border-radius: 12px;
+  border: 1px solid var(--lector-border);
+  background: var(--lector-bg);
+  color: var(--lector-text);
+  box-shadow: var(--lector-shadow-modal);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  opacity: 0;
+  transform: translateY(10px) scale(0.975);
+  transition: opacity 0.18s cubic-bezier(0.22, 1, 0.36, 1), transform 0.2s cubic-bezier(0.22, 1, 0.36, 1);
+}
+.l-modal-scrim.open .l-modal-panel {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.l-popover-shadow { box-shadow: var(--lector-shadow-popover); }
+.font-serif-paper { font-family: Georgia, "Times New Roman", "SF Pro Text", serif; }
+.font-mono-code { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+
+.hover-row:hover .row-reveal { opacity: 1; }
+.row-reveal { opacity: 0; transition: opacity 0.12s ease; }
+
+@keyframes l-spin-once { to { transform: rotate(360deg); } }
+.spin-once { animation: l-spin-once 0.45s cubic-bezier(0.22, 1, 0.36, 1); }
+
+@keyframes l-shimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+.l-shimmer-text {
+  background: linear-gradient(90deg, var(--lector-text-muted) 20%, var(--lector-text) 50%, var(--lector-text-muted) 80%);
+  background-size: 200% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: l-shimmer 1.6s ease-in-out infinite;
+}
+.l-skel-bar {
+  height: 9px;
+  border-radius: 5px;
+  background: linear-gradient(90deg, var(--lector-bg-hover) 25%, var(--lector-bg-active) 50%, var(--lector-bg-hover) 75%);
+  background-size: 200% 100%;
+  animation: l-shimmer 1.4s ease-in-out infinite;
+}

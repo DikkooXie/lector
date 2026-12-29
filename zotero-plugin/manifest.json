@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Lector 论文沉浸伴读",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "纯 Zotero 7–10 跨平台论文伴读插件：PDF 原排版 6 色句法对照、分屏句级问答、5 类语义注释与术语表，支持 OpenAI 兼容 API 与本机 Antigravity / Codex CLI 自由按场景组合。",
   "author": "DikkooXie",
   "applications": {
