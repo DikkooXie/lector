@@ -9139,19 +9139,16 @@ class LectorReaderController {
       </div>
 
       <div class="py-3 border-b border-lector-hairline flex items-center justify-between gap-2">
-        <div class="min-w-0">
-          <div class="text-[13px]">问题与建议</div>
-          <div class="text-[11.5px] text-lector-muted mt-0.5">直达开发者，无需登录 GitHub</div>
-        </div>
+        <span class="text-[13px]">问题与建议</span>
         <button id="la-feedback" class="${LECTOR_CLS.btnSoft} shrink-0">提交反馈</button>
       </div>
 
-      <div class="py-3 border-b border-lector-hairline flex items-center justify-between gap-2">
+      <div class="py-3 border-b border-lector-hairline flex items-center justify-between gap-3">
         <div class="min-w-0">
-          <div class="text-[13px]">匿名使用统计</div>
-          <div class="text-[11.5px] text-lector-muted mt-0.5">仅统计功能与报错，不含论文与译文</div>
+          <div class="text-[13px]">用户体验改进计划</div>
+          <div class="text-[11.5px] text-lector-muted mt-0.5">匿名统计功能与异常，绝不收集论文与译文</div>
         </div>
-        <button id="la-telemetry" role="switch" aria-checked="${telemetryOn}" class="l-switch shrink-0 ${telemetryOn ? "on" : ""}" title="开关匿名使用统计"></button>
+        <button id="la-telemetry" role="switch" aria-checked="${telemetryOn}" class="l-sw shrink-0 ${telemetryOn ? "on" : ""}" title="开启或关闭用户体验改进计划"><span class="l-sw-dot"></span></button>
       </div>
 
       <div class="py-3 border-b border-lector-hairline flex items-center justify-between gap-3">
@@ -9756,15 +9753,22 @@ class LectorReaderController {
 
     if (!loadTelemetryNoticeAcked()) {
       const notice = rDoc.createElement("div");
-      notice.className = "px-3.5 py-2 border-b border-lector-hairline bg-lector-rail flex items-center justify-between gap-2 shrink-0";
+      notice.className = "px-4 py-3 border-b border-lector-border bg-lector-accent-soft space-y-2 shrink-0";
       notice.innerHTML = `
-        <span class="text-[11.5px] text-lector-secondary leading-[1.4]">发送匿名统计以改进体验，不含论文与译文</span>
-        <div class="flex items-center gap-1 shrink-0">
-          <button id="lt-ack" class="${LECTOR_CLS.btnGhost} h-[22px] px-1.5 text-[11.5px] text-lector-accent">知道了</button>
-          <button id="lt-off" class="${LECTOR_CLS.btnGhost} h-[22px] px-1.5 text-[11.5px]">关闭</button>
+        <div class="flex items-start gap-2">
+          <span class="text-lector-accent shrink-0 mt-0.5">${LECTOR_SVG.info}</span>
+          <div class="min-w-0">
+            <div class="text-[12.5px] font-semibold text-lector-text leading-[1.35]">用户体验改进计划</div>
+            <div class="text-[11.5px] text-lector-secondary leading-[1.45] mt-0.5">仅匿名统计功能使用与报错以持续优化，绝不收集论文与译文，可随时在「关于」中修改。</div>
+          </div>
+        </div>
+        <div class="flex items-center justify-end gap-2">
+          <button id="lt-off" class="${LECTOR_CLS.btnGhost} h-[26px] px-2.5 text-[12px]">暂不参与</button>
+          <button id="lt-ack" class="${LECTOR_CLS.btnSoft} h-[26px] px-2.5 text-[12px] text-lector-accent">同意并继续</button>
         </div>
       `;
       notice.querySelector("#lt-ack").onclick = () => {
+        saveTelemetryEnabled(true);
         saveTelemetryNoticeAcked(true);
         this.renderAskPanelContent(false);
       };
