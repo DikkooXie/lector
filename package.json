@@ -5,8 +5,10 @@
   "description": "Lector Zotero 7-10 academic paper reading companion plugin",
   "scripts": {
     "build:css": "node scripts/build_css.mjs",
-    "build:xpi": "bash scripts/build_zotero_xpi.sh",
-    "build:release": "bash scripts/build_release.sh",
+    "dev:install": "bash scripts/build_zotero_xpi.sh",
+    "build:xpi": "bash scripts/build_zotero_xpi.sh no-install",
+    "build:beta": "bash scripts/build_release.sh beta",
+    "build:release": "bash scripts/build_release.sh stable",
     "check": "node --check zotero-plugin/bootstrap.js"
   },
   "devDependencies": {
