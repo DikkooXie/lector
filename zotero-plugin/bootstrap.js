@@ -1667,12 +1667,29 @@ function getTelemetryEnvMeta(displayMode = "") {
   };
 }
 
+// Gecko-safe timeout wrapper: never pass sandbox AbortSignal into another ChromeWindow's fetch()
+function fetchWithSafeTimeout(url, options, timeoutMs) {
+  const fetchFn = getPrivilegedFetch();
+  let timer = null;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error("请求超时")), timeoutMs);
+  });
+  return Promise.race([fetchFn(url, options), timeoutPromise]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
 const LectorTelemetry = {
   queue: [],
   flushing: false,
+  flushTimer: null,
 
   clearQueue() {
     this.queue = [];
+    if (this.flushTimer) {
+      clearTimeout(this.flushTimer);
+      this.flushTimer = null;
+    }
   },
 
   track(eventName, props = {}, displayMode = "") {
@@ -1690,10 +1707,20 @@ const LectorTelemetry = {
     }
     if (this.queue.length >= 8) {
       this.flush(displayMode);
+      return;
     }
+    if (this.flushTimer) clearTimeout(this.flushTimer);
+    this.flushTimer = setTimeout(() => {
+      this.flushTimer = null;
+      this.flush(displayMode);
+    }, 4000);
   },
 
   async flush(displayMode = "") {
+    if (this.flushTimer) {
+      clearTimeout(this.flushTimer);
+      this.flushTimer = null;
+    }
     if (!loadTelemetryEnabled()) {
       this.queue = [];
       return;
@@ -1703,11 +1730,9 @@ const LectorTelemetry = {
     const meta = getTelemetryEnvMeta(displayMode);
     this.flushing = true;
     try {
-      const fetchFn = getPrivilegedFetch();
-      const ctrl = typeof AbortController === "function" ? new AbortController() : null;
-      const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, 3000) : null;
-      try {
-        await fetchFn(`${TELEMETRY_API_BASE}/v1/events`, {
+      await fetchWithSafeTimeout(
+        `${TELEMETRY_API_BASE}/v1/events`,
+        {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -1718,16 +1743,20 @@ const LectorTelemetry = {
             display_mode: meta.display_mode,
             provider_type: meta.provider_type,
             events: batch
-          }),
-          signal: ctrl?.signal
-        });
-      } finally {
-        if (timer) clearTimeout(timer);
-      }
-    } catch (_) {
-      // Silent drop: telemetry must never impact reading flow
+          })
+        },
+        5000
+      );
+    } catch (err) {
+      try { Zotero?.debug?.(`[Lector] telemetry flush skipped: ${err?.message || err}`); } catch (_) {}
     } finally {
       this.flushing = false;
+      if (this.queue.length > 0 && !this.flushTimer) {
+        this.flushTimer = setTimeout(() => {
+          this.flushTimer = null;
+          this.flush(displayMode);
+        }, 4000);
+      }
     }
   }
 };
@@ -1742,11 +1771,9 @@ async function submitUserFeedbackToServer({
   displayMode
 }) {
   const meta = getTelemetryEnvMeta(displayMode);
-  const fetchFn = getPrivilegedFetch();
-  const ctrl = typeof AbortController === "function" ? new AbortController() : null;
-  const timer = ctrl ? setTimeout(() => { try { ctrl.abort(); } catch (_) {} }, 10000) : null;
-  try {
-    const resp = await fetchFn(`${TELEMETRY_API_BASE}/v1/feedback`, {
+  const resp = await fetchWithSafeTimeout(
+    `${TELEMETRY_API_BASE}/v1/feedback`,
+    {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -1763,17 +1790,15 @@ async function submitUserFeedbackToServer({
         model_id: meta.model_id,
         provider_type: meta.provider_type,
         display_mode: meta.display_mode
-      }),
-      signal: ctrl?.signal
-    });
-    const data = await resp.json().catch(() => ({}));
-    if (!resp.ok || !data?.ok) {
-      throw new Error(data?.error || `HTTP ${resp.status}`);
-    }
-    return data;
-  } finally {
-    if (timer) clearTimeout(timer);
+      })
+    },
+    10000
+  );
+  const data = await resp.json().catch(() => ({}));
+  if (!resp.ok || !data?.ok) {
+    throw new Error(data?.error || `HTTP ${resp.status}`);
   }
+  return data;
 }
 
 async function fetchManifestUpdatesList(manifestUrl) {
