@@ -341,16 +341,27 @@ export function createTelemetryApp(userConfig = {}) {
           sendHtml(res, 200, renderAdminLoginPage());
           return;
         }
+        const rawTab = url.searchParams.get("tab") || "overview";
+        const tab = ["overview", "feedback", "events"].includes(rawTab) ? rawTab : "overview";
+        const daysParam = Number(url.searchParams.get("days")) || 7;
+        const windowDays = [1, 7, 30].includes(daysParam) ? daysParam : 7;
         const statusFilter = url.searchParams.get("status") || "pending";
-        const stats = store.getDashboardStats(30);
-        const feedbacks = store.listFeedback({ status: statusFilter, limit: 100 });
+        const eventFilter = url.searchParams.get("event") || "all";
+
+        const stats = store.getDashboardStats(windowDays);
+        const feedbacks = tab === "feedback" ? store.listFeedback({ status: statusFilter, limit: 100 }) : [];
+        const recentEvents = tab === "events" ? store.listRecentEvents({ eventName: eventFilter, limit: 50 }) : [];
         sendHtml(
           res,
           200,
           renderAdminDashboard({
+            tab,
+            windowDays,
             stats,
             feedbacks,
+            recentEvents,
             statusFilter,
+            eventFilter,
             signFn: (id) => signReviewToken(id, config.reviewSecret),
           })
         );
@@ -362,8 +373,19 @@ export function createTelemetryApp(userConfig = {}) {
           sendJson(res, 401, { ok: false, error: "unauthorized" });
           return;
         }
-        const days = Number(url.searchParams.get("days")) || 30;
+        const days = Number(url.searchParams.get("days")) || 7;
         sendJson(res, 200, { ok: true, stats: store.getDashboardStats(days) });
+        return;
+      }
+
+      if (req.method === "GET" && pathname === "/api/admin/events") {
+        if (!isAdminAuthorized(req)) {
+          sendJson(res, 401, { ok: false, error: "unauthorized" });
+          return;
+        }
+        const eventName = url.searchParams.get("event") || "all";
+        const limit = Number(url.searchParams.get("limit")) || 50;
+        sendJson(res, 200, { ok: true, items: store.listRecentEvents({ eventName, limit }) });
         return;
       }
 
